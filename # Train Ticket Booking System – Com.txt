@@ -1,0 +1,1711 @@
+# Train Ticket Booking System – Complete Project Implementation Guide
+
+We will build a Train Ticket Booking System using Core Java, JDBC, Servlets, MySQL, and Apache Tomcat, starting from an empty project and progressing towards a real-world railway reservation application.
+
+The objective is not just to create CRUD operations. You should understand how an actual booking system works, including:
+
+- Business requirements and user workflows.
+- Database architecture and relationships.
+- Java OOP and layered architecture.
+- JDBC database connectivity.
+- Servlet request and response handling.
+- Train search and availability calculations.
+- Seat allocation and booking confirmation.
+- Payment processing and cancellation.
+- Transaction management and concurrency.
+- Admin operations and reporting.
+
+I recommend building this project without Spring Boot or Hibernate initially. Use plain JDBC so you understand what happens internally.
+
+# 1. Technology stack
+
+Backend
+
+Core Java
+
+[MiPortfolio](https://images.openai.com/static-rsc-4/F7emjSTIxEPcaCwr1Vm7segx4ecw8h_9wEc2LlZJQ2Tb-GxSDByxjiKKs0t66UyOCjbqUH-d4dhsL8Tm4UMuAdYWni36HTiMVv-aQ-G81KjUM4i5SM-89WLh5fxiqCRlPZmX3azk6MoSZcOXRrxmyv3M11WObW8w02Tf9bi5_x0?purpose=inline)
+
+Java 21
+
+OOP, Collections, Exceptions, JDBC, Streams
+
+[Jakarta Servlet monitoring & observability | Dynatrace Hub](https://images.openai.com/static-rsc-4/TV5zs_QM4hSzMzZMb6z4WtmRZykCKRXLFeZsx1T2j_L9C4IHMSVmPqbgZGn2FLVOlQ-TsG4ZDSxCCoPOt-BE5ZYWKl-teRIrluZNnsvjiFIQ1GVS3fhGgA9jI7v6Twkp41gsIKG03WqyB3GF8Pcu_nBs6ErkVs2GbmL_U10SmEs?purpose=inline)
+
+Servlet API
+
+HTTP request and response handling
+
+[Kanbel Technologies](https://images.openai.com/static-rsc-4/lIUH81tejlkswCXyNrWuAAxHsjybAQlaIuDKv-Z_XUmCzHcKcT0u90kraHfiEhBc5_c_lgT8bKGRksbnHzwIig_sBovMW8wilv9VZzv32K_9sTK0jrXJGhpYyCvO-HD-GtYa78cFp6aregV3pNY-Eylq1Zne85ayQKZjtQ3hhl4?purpose=inline)
+
+MySQL 8
+
+Relational database and transactions
+
+[Apache Tomcat Consulting, Deployment & Application Server Optimization in US & India](https://images.openai.com/static-rsc-4/NZHoZnP4LDpdDiBoIcZTLOBYs1ahlmPCQ_PQbO23DXaNXiYEXEGXkesiu1e_-UmFD_mPzwL9Vt2puV_b15rNCrSMwL64AYtLGHPL1WlRALRvjkiY7Ew6tpUioswrA-4U0ZLJnTlGc-XI7yAAt8-mryGg9mNmV3wYd3xn8qKd7dg?purpose=inline)
+
+Tomcat 10.1
+
+Servlet container and deployment
+
+JDBC
+
+Database communication
+
+Maven
+
+Dependency management and builds
+
+Development tools
+
+- Eclipse IDE
+- MySQL Workbench or DBeaver
+- Postman
+- Git and GitHub
+
+Important: Tomcat 10.1 uses `jakarta.servlet.*` packages. Don't mix them with the older `javax.servlet.*` packages used by Tomcat 9.
+
+# 2. Understand the actual business workflow
+
+First, imagine you are developing a railway reservation application.
+
+There are two main actors:
+
+1. Customer – searches for trains, books tickets, pays, downloads tickets and cancels bookings.
+2. Admin – manages trains, stations, routes, schedules, coaches, fares and bookings.
+
+## 2.1 Customer workflow
+
+## Customer reservation journey
+
+1. Registration / Login
+
+   Customer creates an account or logs in using email and password.
+2. Search trains
+
+   Enter source station, destination station and journey date.
+3. View train availability
+
+   Display train number, train name, departure, arrival, duration, fare and available seats.
+4. Select train and class
+
+   Choose Sleeper, AC 3 Tier, AC 2 Tier, etc.
+5. Enter passenger details
+
+   Passenger name, age, gender and berth preference.
+6. Check seat availability
+
+   Validate seat inventory before creating the reservation.
+7. Create booking
+
+   Generate a unique PNR and reserve seats.
+8. Payment
+
+   Process payment and update booking status.
+9. Ticket confirmation
+
+   Generate ticket with PNR, train details, passengers and seat numbers.
+10. Manage booking
+
+    View ticket, download ticket, cancel booking and check refund status.
+
+## 2.2 Admin workflow
+
+## Railway administration
+
+1. Admin login and authorization.
+2. Add, update and deactivate stations.
+3. Create and manage trains.
+4. Configure train routes and station sequence.
+5. Configure stops, arrival and departure times.
+6. Configure coaches and seat capacities.
+7. Configure fares for different classes and routes.
+8. Publish journey schedules.
+9. Monitor reservations and cancellations.
+10. View revenue, occupancy and booking reports.
+
+# 3. System architecture
+
+We will follow a layered architecture rather than putting all code inside Servlets.
+
+[MVC 패턴 (feat. Servlet/JSP)](https://images.openai.com/static-rsc-4/rI_SNpgsafePPBfDqqmAemU840cN8TUwowPeQ1rRUrh_u0LvOL2JEpfvUqyVpV4jDCvYsI36Z3s4Osmi8qWBE7fy00xzAnlpk6BPg6Qxh3FMQBE1AmEL426yavfSRJGIKQs9Bw_S52HFd2TaYLu02TN-8KmFOeUZBoNoQS-gukU?purpose=inline)
+
+The request flow will be:
+
+```
+Browser / Frontend
+       |
+       v
+  HTTP Request
+       |
+       v
+    Servlet
+  (Controller)
+       |
+       v
+    Service
+ (Business Logic)
+       |
+       v
+      DAO
+ (Database Logic)
+       |
+       v
+      JDBC
+       |
+       v
+     MySQL
+```
+
+### Responsibility of each layer
+
+| Layer      | Responsibility                             |
+| ---------- | ------------------------------------------ |
+| Model      | Java entities such as Train, User, Booking |
+| Controller | Receives HTTP requests                     |
+| Service    | Validates and executes business rules      |
+| DAO        | Executes SQL queries                       |
+| Database   | Stores persistent information              |
+| View       | Displays information to users              |
+
+For example, when a customer books a train:
+
+- `BookingServlet` receives the booking request.
+- `BookingService` validates the booking.
+- `SeatAvailabilityService` checks inventory.
+- `BookingDAO` inserts booking information.
+- `PaymentService` processes payment.
+- `TicketServlet` retrieves the confirmed ticket.
+
+This separation makes the project maintainable and testable.
+
+# 4. Database design – complete structure
+
+This is one of the most important parts of the project.
+
+Don't start coding Servlets before understanding the database relationships.
+
+## 4.1 Database relationship diagram
+
+[数据库课程设计——火车票售票系统_车次、列车类型、起止地点、到达时间、开车时间、总票数、余票数量),按车次号、列-CSDN博客](https://images.openai.com/static-rsc-4/Uuut3PauEf5cuV-eaA39NMElofyyihIZUacfllhpo9dXqrjqBEClvzbAUOVCHV49hBwwXqn-NHxst0y2u4sHiq6DST7vP6Wzkcy2uUiJFszLhFTVLDkliPFhBVilcS7mQJADUFvR2Z-AA4oV_a7ra3H6T92Cd0W-rj8EalY_Wh4?purpose=inline)
+
+We will create the following tables.
+
+| Table                    | Purpose                               |
+| ------------------------ | ------------------------------------- |
+| `users`                  | Customer and admin accounts           |
+| `stations`               | Railway station details               |
+| `trains`                 | Train master information              |
+| `train_stops`            | Route and station sequence            |
+| `coaches`                | Train coach configuration             |
+| `seats`                  | Individual coach seats                |
+| `train_schedules`        | Operating schedule                    |
+| `train_runs`             | Actual journey on a specific date     |
+| `seat_segment_inventory` | Seat availability per journey segment |
+| `bookings`               | Reservation master                    |
+| `booking_passengers`     | Passenger details                     |
+| `payments`               | Payment transactions                  |
+| `cancellations`          | Cancellation records                  |
+| `refunds`                | Refund transactions                   |
+
+Why do we need separate tables?
+
+For example, a train can have 15 stations. Each station has a different arrival and departure time. Therefore, we should not store all station details in the `trains` table.
+
+Similarly, one booking can have multiple passengers. Therefore, passenger details belong in a separate table.
+
+## 4.2 Database schema
+
+Create the database:
+
+```
+CREATE DATABASE train_booking_db;
+
+USE train_booking_db;
+```
+
+Table 1: Users
+
+```
+CREATE TABLE users (
+    user_id BIGINT PRIMARY KEY AUTO_INCREMENT,
+    full_name VARCHAR(100) NOT NULL,
+    email VARCHAR(150) UNIQUE NOT NULL,
+    phone VARCHAR(15) UNIQUE,
+    password_hash VARCHAR(255) NOT NULL,
+    role ENUM('CUSTOMER', 'ADMIN') DEFAULT 'CUSTOMER',
+    status ENUM('ACTIVE', 'BLOCKED') DEFAULT 'ACTIVE',
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+```
+
+Table 2: Stations
+
+```
+CREATE TABLE stations (
+    station_id BIGINT PRIMARY KEY AUTO_INCREMENT,
+    station_code VARCHAR(10) UNIQUE NOT NULL,
+    station_name VARCHAR(100) NOT NULL,
+    city VARCHAR(100),
+    state VARCHAR(100)
+);
+```
+
+Table 3: Trains
+
+```
+CREATE TABLE trains (
+    train_id BIGINT PRIMARY KEY AUTO_INCREMENT,
+    train_number VARCHAR(10) UNIQUE NOT NULL,
+    train_name VARCHAR(100) NOT NULL,
+    train_type VARCHAR(50),
+    status ENUM('ACTIVE', 'INACTIVE') DEFAULT 'ACTIVE'
+);
+```
+
+Table 4: Train Stops
+
+This table defines the route of a train.
+
+```
+CREATE TABLE train_stops (
+    stop_id BIGINT PRIMARY KEY AUTO_INCREMENT,
+    train_id BIGINT NOT NULL,
+    station_id BIGINT NOT NULL,
+    stop_sequence INT NOT NULL,
+    arrival_time TIME,
+    departure_time TIME,
+    distance_km DECIMAL(8,2),
+
+    FOREIGN KEY (train_id) REFERENCES trains(train_id),
+    FOREIGN KEY (station_id) REFERENCES stations(station_id),
+
+    UNIQUE(train_id, stop_sequence),
+    UNIQUE(train_id, station_id)
+);
+```
+
+Example:
+
+| Train | Station         | Sequence |
+| ----- | --------------- | -------- |
+| 12631 | Chennai         | 1        |
+| 12631 | Villupuram      | 2        |
+| 12631 | Tiruchirappalli | 3        |
+| 12631 | Madurai         | 4        |
+| 12631 | Tenkasi         | 5        |
+
+The sequence is important for validating the journey.
+
+A passenger cannot book a journey from sequence 5 to sequence 2.
+
+Table 5: Coaches
+
+```
+CREATE TABLE coaches (
+    coach_id BIGINT PRIMARY KEY AUTO_INCREMENT,
+    train_id BIGINT NOT NULL,
+    coach_number VARCHAR(10) NOT NULL,
+    coach_type ENUM('SL','3A','2A','1A','CC') NOT NULL,
+    total_seats INT NOT NULL,
+
+    FOREIGN KEY (train_id) REFERENCES trains(train_id),
+    UNIQUE(train_id, coach_number)
+);
+```
+
+Table 6: Seats
+
+```
+CREATE TABLE seats (
+    seat_id BIGINT PRIMARY KEY AUTO_INCREMENT,
+    coach_id BIGINT NOT NULL,
+    seat_number VARCHAR(10) NOT NULL,
+    berth_type VARCHAR(30),
+
+    FOREIGN KEY (coach_id) REFERENCES coaches(coach_id),
+    UNIQUE(coach_id, seat_number)
+);
+```
+
+Table 7: Train Schedules
+
+```
+CREATE TABLE train_schedules (
+    schedule_id BIGINT PRIMARY KEY AUTO_INCREMENT,
+    train_id BIGINT NOT NULL,
+    start_date DATE NOT NULL,
+    end_date DATE NOT NULL,
+    operating_days VARCHAR(20),
+    status ENUM('ACTIVE','INACTIVE') DEFAULT 'ACTIVE',
+
+    FOREIGN KEY (train_id) REFERENCES trains(train_id)
+);
+```
+
+For a production-oriented model, we create a separate train run for each actual journey date.
+
+Table 8: Train Runs
+
+```
+CREATE TABLE train_runs (
+    train_run_id BIGINT PRIMARY KEY AUTO_INCREMENT,
+    train_id BIGINT NOT NULL,
+    journey_date DATE NOT NULL,
+    status ENUM('SCHEDULED','CANCELLED','COMPLETED')
+        DEFAULT 'SCHEDULED',
+
+    FOREIGN KEY (train_id) REFERENCES trains(train_id),
+    UNIQUE(train_id, journey_date)
+);
+```
+
+Table 9: Bookings
+
+```
+CREATE TABLE bookings (
+    booking_id BIGINT PRIMARY KEY AUTO_INCREMENT,
+    pnr VARCHAR(20) UNIQUE NOT NULL,
+    user_id BIGINT NOT NULL,
+    train_run_id BIGINT NOT NULL,
+    source_station_id BIGINT NOT NULL,
+    destination_station_id BIGINT NOT NULL,
+    travel_class VARCHAR(10) NOT NULL,
+    from_sequence INT NOT NULL,
+    to_sequence INT NOT NULL,
+    total_fare DECIMAL(10,2) NOT NULL,
+
+    booking_status ENUM(
+        'PENDING',
+        'CONFIRMED',
+        'CANCELLED',
+        'FAILED'
+    ) DEFAULT 'PENDING',
+
+    booked_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+
+    FOREIGN KEY (user_id) REFERENCES users(user_id),
+    FOREIGN KEY (train_run_id) REFERENCES train_runs(train_run_id),
+    FOREIGN KEY (source_station_id) REFERENCES stations(station_id),
+    FOREIGN KEY (destination_station_id) REFERENCES stations(station_id)
+);
+```
+
+Table 10: Booking Passengers
+
+```
+CREATE TABLE booking_passengers (
+    passenger_id BIGINT PRIMARY KEY AUTO_INCREMENT,
+    booking_id BIGINT NOT NULL,
+    passenger_name VARCHAR(100) NOT NULL,
+    age INT NOT NULL,
+    gender VARCHAR(15),
+    seat_id BIGINT,
+    berth_type VARCHAR(30),
+    passenger_status VARCHAR(20),
+
+    FOREIGN KEY (booking_id) REFERENCES bookings(booking_id),
+    FOREIGN KEY (seat_id) REFERENCES seats(seat_id)
+);
+```
+
+Table 11: Payments
+
+```
+CREATE TABLE payments (
+    payment_id BIGINT PRIMARY KEY AUTO_INCREMENT,
+    booking_id BIGINT NOT NULL,
+    transaction_reference VARCHAR(100) UNIQUE,
+    amount DECIMAL(10,2) NOT NULL,
+    payment_method VARCHAR(30),
+    payment_status ENUM(
+        'INITIATED',
+        'SUCCESS',
+        'FAILED',
+        'REFUNDED'
+    ) DEFAULT 'INITIATED',
+    payment_date TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+
+    FOREIGN KEY (booking_id) REFERENCES bookings(booking_id)
+);
+```
+
+Table 12: Seat Segment Inventory
+
+This is a critical table for preventing two customers from booking the same seat for overlapping journeys.
+
+```
+CREATE TABLE seat_segment_inventory (
+    train_run_id BIGINT NOT NULL,
+    seat_id BIGINT NOT NULL,
+    segment_sequence INT NOT NULL,
+    booking_id BIGINT,
+
+    PRIMARY KEY (
+        train_run_id,
+        seat_id,
+        segment_sequence
+    ),
+
+    FOREIGN KEY (train_run_id) REFERENCES train_runs(train_run_id),
+    FOREIGN KEY (seat_id) REFERENCES seats(seat_id),
+    FOREIGN KEY (booking_id) REFERENCES bookings(booking_id)
+);
+```
+
+Suppose a train travels:
+
+```
+Chennai → Villupuram → Trichy → Madurai
+```
+
+A passenger books Chennai to Trichy.
+
+The occupied segments are:
+
+```
+Chennai → Villupuram
+Villupuram → Trichy
+```
+
+Another passenger can book Trichy to Madurai using the same seat because the journey segments do not overlap.
+
+This is more accurate than simply marking an entire seat as BOOKED for the whole train journey.
+
+Additional tables for later phases:
+
+```
+CREATE TABLE cancellations (
+    cancellation_id BIGINT PRIMARY KEY AUTO_INCREMENT,
+    booking_id BIGINT NOT NULL,
+    cancellation_reason VARCHAR(255),
+    cancellation_charge DECIMAL(10,2),
+    cancelled_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    FOREIGN KEY (booking_id) REFERENCES bookings(booking_id)
+);
+
+CREATE TABLE refunds (
+    refund_id BIGINT PRIMARY KEY AUTO_INCREMENT,
+    payment_id BIGINT NOT NULL,
+    refund_amount DECIMAL(10,2) NOT NULL,
+    refund_status VARCHAR(20) DEFAULT 'PENDING',
+    refunded_at TIMESTAMP NULL,
+    FOREIGN KEY (payment_id) REFERENCES payments(payment_id)
+);
+```
+
+Database design note: This is a teaching-oriented foundation. Before production, add appropriate indexes, stricter constraints, payment idempotency, audit history, booking expiry, and a robust refund workflow.
+
+# 5. Java project structure
+
+Create a Maven Web Application in Eclipse.
+
+Project name:
+
+`TrainTicketBookingSystem`
+
+Recommended package structure:
+
+```
+TrainTicketBookingSystem/
+│
+├── src/main/java/
+│   └── com.trainbooking/
+│       │
+│       ├── config/
+│       │   └── DBConnection.java
+│       │
+│       ├── model/
+│       │   ├── User.java
+│       │   ├── Train.java
+│       │   ├── Station.java
+│       │   ├── Coach.java
+│       │   ├── Seat.java
+│       │   ├── Passenger.java
+│       │   ├── Booking.java
+│       │   └── Payment.java
+│       │
+│       ├── dao/
+│       │   ├── UserDAO.java
+│       │   ├── TrainDAO.java
+│       │   ├── StationDAO.java
+│       │   ├── BookingDAO.java
+│       │   └── PaymentDAO.java
+│       │
+│       ├── service/
+│       │   ├── UserService.java
+│       │   ├── TrainSearchService.java
+│       │   ├── SeatAvailabilityService.java
+│       │   ├── BookingService.java
+│       │   ├── PaymentService.java
+│       │   └── CancellationService.java
+│       │
+│       ├── controller/
+│       │   ├── LoginServlet.java
+│       │   ├── RegisterServlet.java
+│       │   ├── TrainSearchServlet.java
+│       │   ├── BookingServlet.java
+│       │   ├── PaymentServlet.java
+│       │   ├── TicketServlet.java
+│       │   └── CancellationServlet.java
+│       │
+│       ├── filter/
+│       │   ├── AuthenticationFilter.java
+│       │   └── AdminAuthorizationFilter.java
+│       │
+│       └── util/
+│           ├── PasswordUtil.java
+│           ├── PNRGenerator.java
+│           └── FareCalculator.java
+│
+├── src/main/webapp/
+│   ├── WEB-INF/
+│   │   └── web.xml
+│   ├── css/
+│   ├── js/
+│   ├── login.jsp
+│   ├── register.jsp
+│   ├── search-trains.jsp
+│   ├── train-results.jsp
+│   ├── passenger-details.jsp
+│   ├── payment.jsp
+│   └── ticket.jsp
+│
+└── pom.xml
+```
+
+We are using JSP for the initial frontend because it integrates naturally with Servlets. You can later replace JSP with React without changing the core business services.
+
+## 5.1 Maven dependencies
+
+Open `pom.xml` and add:
+
+```
+
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0
+         https://maven.apache.org/xsd/maven-4.0.0.xsd">
+
+    <modelVersion>4.0.0</modelVersion>
+
+    <groupId>com.trainbooking</groupId>
+    <artifactId>TrainTicketBookingSystem</artifactId>
+    <version>1.0.0</version>
+    <packaging>war</packaging>
+
+    <properties>
+        <maven.compiler.release>21</maven.compiler.release>
+        <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
+    </properties>
+
+    <dependencies>
+
+        <!-- Jakarta Servlet API -->
+        <dependency>
+            <groupId>jakarta.servlet</groupId>
+            <artifactId>jakarta.servlet-api</artifactId>
+            <version>6.0.0</version>
+            <scope>provided</scope>
+        </dependency>
+
+        <!-- MySQL JDBC Driver -->
+        <dependency>
+            <groupId>com.mysql</groupId>
+            <artifactId>mysql-connector-j</artifactId>
+            <version>9.3.0</version>
+        </dependency>
+
+        <!-- Password hashing -->
+        <dependency>
+            <groupId>org.mindrot</groupId>
+            <artifactId>jbcrypt</artifactId>
+            <version>0.4</version>
+        </dependency>
+
+        <!-- Connection pooling -->
+        <dependency>
+            <groupId>com.zaxxer</groupId>
+            <artifactId>HikariCP</artifactId>
+            <version>6.3.0</version>
+        </dependency>
+
+    </dependencies>
+
+    <build>
+        <finalName>train-booking</finalName>
+    </build>
+
+</project>
+
+```
+
+Maven will download the dependencies automatically.
+
+# 6. Database connection using JDBC
+
+Now let's understand how Java communicates with MySQL.
+
+The JDBC connection process is:
+
+1. Java application requests a database connection.
+2. MySQL JDBC driver establishes the connection.
+3. Java creates a PreparedStatement.
+4. SQL query executes against MySQL.
+5. ResultSet returns database records.
+6. Java maps the records into Java objects.
+7. Connection and other resources are released.
+
+## 6.1 Create DBConnection.java
+
+For learning, start with `DriverManager`.
+
+```
+
+package com.trainbooking.config;
+
+import java.sql.Connection;
+import java.sql.DriverManager;
+import java.sql.SQLException;
+
+public class DBConnection {
+
+    private static final String URL =
+        "jdbc:mysql://localhost:3306/train_booking_db";
+
+    private static final String USER = "root";
+
+    private static final String PASSWORD = "your_password";
+
+    public static Connection getConnection()
+            throws SQLException {
+
+        return DriverManager.getConnection(
+            URL,
+            USER,
+            PASSWORD
+        );
+    }
+}
+
+```
+
+You don't need to create a new database connection manually in every Servlet.
+
+Instead, your DAO classes will call `DBConnection.getConnection()`.
+
+For the first test:
+
+```
+
+import java.sql.Connection;
+
+import com.trainbooking.config.DBConnection;
+
+public class DBTest {
+
+    public static void main(String[] args) {
+
+        try (Connection connection =
+                DBConnection.getConnection()) {
+
+            if (connection != null) {
+                System.out.println(
+                    "MySQL Connected Successfully!"
+                );
+            }
+
+        } catch (Exception e) {
+            e.printStackTrace();
+        }
+    }
+}
+
+```
+
+Expected output:
+
+```
+MySQL Connected Successfully!
+```
+
+If you get an error, check:
+
+- MySQL server is running.
+- Database name is correct.
+- Username and password are correct.
+- MySQL JDBC dependency is downloaded.
+- Port 3306 is accessible.
+
+Important production improvement: `DriverManager` is fine for your first JDBC exercise. For the actual Tomcat application, use a connection pool such as HikariCP or Tomcat JNDI DataSource. Don't maintain one static shared `Connection`. Each DAO operation should obtain and close its own connection.
+
+Also, move database credentials into environment variables or protected configuration, never commit passwords to GitHub.
+
+# 7. Implement the modules one by one
+
+Now we reach the actual implementation.
+
+## Module 1: User registration and authentication
+
+Business requirements:
+
+1. User enters name, email, phone and password.
+2. Validate all required fields.
+3. Check whether the email already exists.
+4. Hash the password.
+5. Insert user into MySQL.
+6. Allow login using email and password.
+7. Create an HTTP session after successful authentication.
+
+Business logic:
+
+```
+REGISTER
+   |
+   v
+Validate user input
+   |
+   v
+Check duplicate email
+   |
+   v
+Hash password
+   |
+   v
+Insert user
+   |
+   v
+Registration successful
+```
+
+DAO example:
+
+```
+
+package com.trainbooking.dao;
+
+import java.sql.Connection;
+import java.sql.PreparedStatement;
+import java.sql.ResultSet;
+
+import com.trainbooking.config.DBConnection;
+
+public class UserDAO {
+
+    public boolean emailExists(String email)
+            throws Exception {
+
+        String sql =
+            "SELECT user_id FROM users WHERE email = ?";
+
+        try (Connection con = DBConnection.getConnection();
+             PreparedStatement ps = con.prepareStatement(sql)) {
+
+            ps.setString(1, email);
+
+            try (ResultSet rs = ps.executeQuery()) {
+                return rs.next();
+            }
+        }
+    }
+}
+
+```
+
+Password hashing:
+
+```
+String hashedPassword =
+    org.mindrot.jbcrypt.BCrypt.hashpw(
+        password,
+        org.mindrot.jbcrypt.BCrypt.gensalt()
+    );
+```
+
+During login:
+
+```
+boolean valid =
+    org.mindrot.jbcrypt.BCrypt.checkpw(
+        enteredPassword,
+        storedPasswordHash
+    );
+```
+
+Never store plain-text passwords.
+
+After successful login:
+
+```
+HttpSession session = request.getSession(true);
+
+session.setAttribute("userId", user.getUserId());
+session.setAttribute("userRole", user.getRole());
+
+response.sendRedirect("search-trains.jsp");
+```
+
+Create an `AuthenticationFilter` to protect booking, ticket and profile pages.
+
+## Module 2: Admin – Train and station management
+
+Admin should be able to:
+
+- Add stations.
+- Update station details.
+- Add trains.
+- Configure train routes.
+- Add train stops.
+- Configure coaches.
+- Configure seats.
+- Set schedules.
+
+Example train:
+
+| Field        | Value          |
+| ------------ | -------------- |
+| Train number | 12631          |
+| Train name   | Nellai Express |
+| Type         | Express        |
+| Status       | Active         |
+
+Example route:
+
+| Sequence | Station         | Arrival | Departure |
+| -------- | --------------- | ------- | --------- |
+| 1        | Chennai Egmore  | —       | 20:40     |
+| 2        | Tambaram        | 21:03   | 21:05     |
+| 3        | Villupuram      | 23:00   | 23:05     |
+| 4        | Tiruchirappalli | 01:25   | 01:30     |
+| 5        | Madurai         | 04:10   | 04:15     |
+| 6        | Tirunelveli     | 06:15   | —         |
+
+These are illustrative values, not a verified live railway timetable.
+
+When an admin adds a train, the system should save the train first, followed by its route, coaches and seats.
+
+For multi-step configuration, use one database transaction so incomplete train configurations are not committed.
+
+## Module 3: Train search
+
+This is the first important business logic module.
+
+Customer enters:
+
+```
+From       : Chennai Egmore
+To         : Madurai
+Travel Date: 2026-12-15
+Class      : SL
+```
+
+The system must identify trains satisfying:
+
+1. The source station belongs to the train route.
+2. The destination station belongs to the train route.
+3. Source sequence is less than destination sequence.
+4. The train operates on the requested date.
+5. The train is active and its run is scheduled.
+
+SQL example:
+
+```
+
+SELECT
+    t.train_id,
+    t.train_number,
+    t.train_name,
+
+    src.stop_sequence AS source_sequence,
+    dest.stop_sequence AS destination_sequence,
+
+    src.departure_time,
+    dest.arrival_time,
+
+    src.distance_km,
+    dest.distance_km
+
+FROM trains t
+
+JOIN train_stops src
+    ON src.train_id = t.train_id
+
+JOIN train_stops dest
+    ON dest.train_id = t.train_id
+
+WHERE src.station_id = ?
+  AND dest.station_id = ?
+  AND src.stop_sequence < dest.stop_sequence
+  AND t.status = 'ACTIVE';
+
+```
+
+This query finds matching train routes. You must additionally validate the requested date against `train_schedules` and `train_runs`.
+
+DAO method:
+
+```
+public List<Train> searchTrains(
+        long sourceStationId,
+        long destinationStationId,
+        LocalDate journeyDate) {
+
+    // Execute SQL query.
+    // Map ResultSet into Train objects.
+    // Return matching trains.
+}
+```
+
+The Service layer should validate the date and operating schedule before returning results.
+
+## Module 4: Seat availability
+
+This is where the project becomes interesting.
+
+Suppose a train has 100 Sleeper seats.
+
+- 30 seats are booked from Chennai to Trichy.
+- 20 seats are booked from Trichy to Madurai.
+- 10 seats are booked from Chennai to Madurai.
+
+You cannot simply subtract 60 from 100 because the reservations may overlap differently.
+
+You must calculate availability for the requested journey segments.
+
+Example:
+
+```
+Requested journey:
+
+Chennai (1)
+     |
+Villupuram (2)
+     |
+Trichy (3)
+     |
+Madurai (4)
+     |
+Tirunelveli (5)
+```
+
+For a passenger travelling from sequence 2 to sequence 4:
+
+```
+Required segments:
+
+2 -> 3
+3 -> 4
+```
+
+A seat is available only if none of these segments is already reserved.
+
+Conceptual SQL:
+
+```
+SELECT COUNT(*)
+FROM seats s
+JOIN coaches c
+    ON c.coach_id = s.coach_id
+
+WHERE c.train_id = ?
+  AND c.coach_type = ?
+
+  AND NOT EXISTS (
+      SELECT 1
+      FROM seat_segment_inventory inv
+      WHERE inv.train_run_id = ?
+        AND inv.seat_id = s.seat_id
+        AND inv.segment_sequence >= ?
+        AND inv.segment_sequence < ?
+  );
+```
+
+Here:
+
+- First parameter: train ID.
+- Second: coach class.
+- Third: train run ID.
+- Fourth: source sequence.
+- Fifth: destination sequence.
+
+This counts seats that are free across the entire requested journey.
+
+You should later enhance this query to exclude expired reservation holds and other invalid inventory records.
+
+## Module 5: Fare calculation
+
+Don't hardcode ticket prices inside Servlets.
+
+Create a dedicated `FareCalculator` class.
+
+For the initial version, use:
+
+```
+Total Fare =
+    Distance × Class Rate
+    + Reservation Charge
+    + Applicable Taxes
+```
+
+Example:
+
+| Component          | Value    |
+| ------------------ | -------- |
+| Distance           | 450 km   |
+| Sleeper rate       | ₹0.50/km |
+| Base fare          | ₹225     |
+| Reservation charge | ₹20      |
+| Other charges      | ₹5       |
+| Total              | ₹250     |
+
+Java implementation:
+
+```
+
+package com.trainbooking.util;
+
+import java.math.BigDecimal;
+import java.math.RoundingMode;
+
+public class FareCalculator {
+
+    public static BigDecimal calculate(
+            BigDecimal distance,
+            BigDecimal rate,
+            BigDecimal reservationCharge,
+            BigDecimal otherCharges) {
+
+        BigDecimal baseFare = distance.multiply(rate);
+
+        return baseFare
+                .add(reservationCharge)
+                .add(otherCharges)
+                .setScale(2, RoundingMode.HALF_UP);
+    }
+}
+
+```
+
+These are sample rates. A real railway fare engine needs configurable class rates, minimum fares, distance slabs, concession rules, taxes and other applicable charges.
+
+# 8. Most important module – Booking and seat reservation
+
+Let's understand the full business process.
+
+Suppose:
+
+- Customer: Devi
+- Train: 12631
+- From: Chennai
+- To: Madurai
+- Date: 15 December 2026
+- Class: Sleeper
+- Passengers: 2
+
+The system must perform the following operations.
+
+## Booking execution workflow
+
+1. Validate customer
+
+   Check authentication and passenger details.
+2. Validate train run
+
+   Check that the train operates on the requested date.
+3. Validate journey
+
+   Check source and destination sequences.
+4. Calculate fare
+
+   Calculate fare for each passenger and the total booking.
+5. Begin database transaction
+
+   Disable auto-commit.
+6. Create pending booking
+
+   Generate a unique PNR and save the reservation.
+7. Allocate seats
+
+   Lock and reserve the required seat segments.
+8. Create payment record
+
+   Save payment as INITIATED and commit the temporary reservation hold.
+9. Process payment
+
+   Call the payment provider outside the database transaction.
+10. Confirm booking
+
+    On verified payment success, change booking status to CONFIRMED.
+11. Generate ticket
+
+    Display PNR, passenger information and allocated seat numbers.
+
+## 8.1 Why database transactions are important
+
+Imagine two customers attempting to book the last available seat at exactly the same time.
+
+Without transaction management:
+
+```
+Customer A checks availability → Seat available
+Customer B checks availability → Seat available
+
+Customer A books seat 10
+Customer B books seat 10
+```
+
+This causes a double-booking problem.
+
+To avoid this, use:
+
+- JDBC transactions.
+- `SELECT ... FOR UPDATE`.
+- Database primary-key constraints.
+- Atomic inventory insertion.
+
+The database should be the final authority on whether a seat can be reserved.
+
+## 8.2 JDBC transaction example
+
+```
+
+public void createBooking() throws Exception {
+
+    Connection con = DBConnection.getConnection();
+
+    try {
+
+        con.setAutoCommit(false);
+
+        // 1. Insert pending booking
+        // 2. Get generated booking ID
+        // 3. Lock candidate seats
+        // 4. Reserve each required segment
+        // 5. Insert passenger details
+        // 6. Create payment record
+
+        con.commit();
+
+    } catch (Exception e) {
+
+        con.rollback();
+
+        throw e;
+
+    } finally {
+
+        con.setAutoCommit(true);
+        con.close();
+    }
+}
+
+```
+
+This is the basic transaction structure. In the actual implementation, make sure the connection is closed even if rollback or resetting auto-commit fails; use try-with-resources.
+
+## 8.3 How to reserve a seat safely
+
+For each candidate seat:
+
+1. Lock the seat's inventory rows for the requested train run, or use an appropriately designed seat-level locking mechanism.
+2. Verify all requested segments are free.
+3. Insert one inventory record per segment.
+4. If the primary-key constraint fails, try another seat.
+5. Reserve all passenger seats in the same transaction.
+6. If you cannot allocate every passenger's seat, roll back the entire booking.
+
+For example:
+
+```
+INSERT INTO seat_segment_inventory (
+    train_run_id,
+    seat_id,
+    segment_sequence,
+    booking_id
+)
+VALUES (?, ?, ?, ?);
+```
+
+The composite primary key prevents another booking from inserting the same seat and segment.
+
+Important: The reservation should initially be temporary, for example for 10 minutes. Store a `hold_expires_at` value in the booking or reservation record. If payment is not completed, expire the hold and release its inventory rows.
+
+Never release seats simply because a browser session expires; use a verified server-side expiry process.
+
+# 9. Payment processing
+
+For the learning version, implement a simulated payment gateway first.
+
+Payment workflow:
+
+```
+Booking PENDING
+      |
+      v
+Payment INITIATED
+      |
+      v
+Process payment
+      |
+      +------------------+
+      |                  |
+      v                  v
+Payment SUCCESS     Payment FAILED
+      |                  |
+      v                  v
+Booking CONFIRMED   Booking FAILED
+      |                  |
+      v                  v
+Generate Ticket     Release Seats
+```
+
+For a real integration, use a payment provider such as Razorpay or another supported gateway.
+
+Important rules:
+
+- Never trust payment success based only on a browser redirect.
+- Verify the payment signature or server-side payment status.
+- Use unique transaction references.
+- Handle duplicate payment callbacks idempotently.
+- Release seats on failed or expired bookings.
+- Handle the case where payment succeeds but the confirmation database update fails.
+
+For production, use a reliable reconciliation mechanism to recover such bookings.
+
+# 10. Ticket generation
+
+After confirmation, generate a ticket containing:
+
+## TRAIN E-TICKET
+
+CONFIRMED
+
+PNR NUMBER
+
+# 8452167390
+
+TRAIN
+
+12631 – Nellai Express
+
+FROM
+
+Chennai Egmore
+
+TO
+
+Madurai
+
+JOURNEY DATE
+
+15 Dec 2026
+
+CLASS
+
+Sleeper
+
+Passenger details
+
+| Passenger   | Seat    |
+| ----------- | ------- |
+| Passenger 1 | S1 - 21 |
+| Passenger 2 | S1 - 22 |
+
+Total amount
+
+# ₹500
+
+Illustrative ticket only. No actual reservation has been made.
+
+Your `TicketServlet` should retrieve the booking using its PNR and authenticated user ID.
+
+Later, you can generate a PDF ticket using a Java PDF library.
+
+# 11. Cancellation and refund logic
+
+Cancellation is another important business process.
+
+Example:
+
+Customer cancels a confirmed ticket.
+
+The system must:
+
+1. Verify booking ownership.
+2. Verify that cancellation is permitted.
+3. Calculate cancellation charges.
+4. Update booking status.
+5. Release the corresponding seat segments.
+6. Create cancellation record.
+7. Initiate refund.
+8. Update refund status after payment-provider confirmation.
+
+Example:
+
+| Component            | Amount |
+| -------------------- | ------ |
+| Original ticket fare | ₹500   |
+| Cancellation charge  | ₹50    |
+| Refund amount        | ₹450   |
+
+This is only a sample calculation. Actual cancellation rules should be configurable.
+
+Don't delete booking records when a ticket is cancelled. Preserve the history for audit and reporting.
+
+# 12. Servlet implementation and URL mapping
+
+Your Servlets expose HTTP endpoints to the frontend.
+
+Here is a recommended initial API structure.
+
+| Method | Endpoint                | Purpose              |
+| ------ | ----------------------- | -------------------- |
+| POST   | `/register`             | Register customer    |
+| POST   | `/login`                | Authenticate         |
+| POST   | `/logout`               | End session          |
+| GET    | `/stations`             | Get stations         |
+| GET    | `/trains/search`        | Search trains        |
+| GET    | `/trains/{id}`          | Train details        |
+| GET    | `/availability`         | Check seats          |
+| POST   | `/bookings`             | Create reservation   |
+| GET    | `/bookings/my`          | My bookings          |
+| GET    | `/tickets/{pnr}`        | Retrieve ticket      |
+| POST   | `/payments/initiate`    | Start payment        |
+| POST   | `/payments/callback`    | Payment notification |
+| POST   | `/bookings/{id}/cancel` | Cancel ticket        |
+
+For your first Servlet:
+
+```
+
+package com.trainbooking.controller;
+
+import java.io.IOException;
+
+import jakarta.servlet.ServletException;
+import jakarta.servlet.annotation.WebServlet;
+import jakarta.servlet.http.HttpServlet;
+import jakarta.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpServletResponse;
+
+@WebServlet("/trains/search")
+public class TrainSearchServlet extends HttpServlet {
+
+    @Override
+    protected void doGet(
+            HttpServletRequest request,
+            HttpServletResponse response)
+            throws ServletException, IOException {
+
+        String source =
+            request.getParameter("source");
+
+        String destination =
+            request.getParameter("destination");
+
+        String journeyDate =
+            request.getParameter("journeyDate");
+
+        // Validate inputs.
+        // Call TrainSearchService.
+        // Set results as request attributes.
+        // Forward to train-results.jsp.
+    }
+}
+
+```
+
+Example URL:
+
+```
+http://localhost:8080/train-booking/trains/search
+    ?source=1
+    &destination=4
+    &journeyDate=2026-12-15
+```
+
+Use `LocalDate.parse()` to validate the date, and return an appropriate 400 response for invalid inputs.
+
+# 13. Important Java concepts you must apply
+
+This project should demonstrate your understanding of Core Java, not just JDBC and Servlets.
+
+| Java concept            | Where you will use it                                      |
+| ----------------------- | ---------------------------------------------------------- |
+| Encapsulation           | User, Train, Booking entities                              |
+| Inheritance             | Common user and role-specific behaviour, where appropriate |
+| Abstraction             | DAO and service contracts                                  |
+| Polymorphism            | Payment provider implementations                           |
+| Interfaces              | `PaymentProcessor`, DAO contracts                          |
+| Collections             | `List<Train>`, `List<Passenger>`                           |
+| Exception handling      | Database and booking failures                              |
+| Generics                | Reusable DAO and utility methods                           |
+| Java Streams            | Filtering and transforming results                         |
+| BigDecimal              | Fare and refund calculations                               |
+| LocalDate / LocalTime   | Journey date and schedule                                  |
+| JDBC                    | Database connectivity                                      |
+| Multithreading          | Concurrent booking scenarios                               |
+| Synchronization / Locks | Understanding concurrent resource access                   |
+| PreparedStatement       | Safe parameterized SQL                                     |
+| Transactions            | Atomic booking and cancellation                            |
+
+For example, payment abstraction:
+
+```
+public interface PaymentProcessor {
+
+    boolean processPayment(
+        long bookingId,
+        BigDecimal amount
+    );
+}
+```
+
+Implementations:
+
+```
+public class MockPaymentProcessor
+        implements PaymentProcessor {
+
+    @Override
+    public boolean processPayment(
+            long bookingId,
+            BigDecimal amount) {
+
+        // Simulate successful payment.
+        return true;
+    }
+}
+```
+
+Later, you can create `RazorpayPaymentProcessor` implementing the same interface.
+
+This is a practical demonstration of abstraction and polymorphism.
+
+# 14. Business rules – complete checklist
+
+Before considering the project complete, implement these rules.
+
+| Business rule               | Expected behaviour                  |
+| --------------------------- | ----------------------------------- |
+| Duplicate registration      | Reject duplicate email              |
+| Invalid login               | Display authentication error        |
+| Invalid station             | Reject search                       |
+| Same source and destination | Reject journey                      |
+| Invalid route               | Source must precede destination     |
+| Past journey date           | Reject booking                      |
+| Train not operating         | Don't display as bookable           |
+| No seats available          | Prevent reservation                 |
+| Multiple passengers         | Allocate seats for all or roll back |
+| Duplicate booking request   | Prevent duplicate reservation       |
+| Payment failed              | Release temporary seats             |
+| Payment callback repeated   | Don't confirm or charge twice       |
+| Expired reservation         | Release seats                       |
+| Invalid PNR                 | Return not found                    |
+| Unauthorized ticket access  | Deny access                         |
+| Duplicate cancellation      | Prevent second cancellation         |
+| Cancelled booking           | Preserve historical details         |
+
+# 15. Recommended implementation phases
+
+Don't implement all modules at once. Build them in the following order.
+
+## Development roadmap
+
+1. Phase 1 – Project setup
+
+   Foundation
+   - Install and configure JDK 21.
+   - Configure Eclipse and Maven.
+   - Configure MySQL and Tomcat.
+   - Create the database.
+   - Establish the first JDBC connection.
+2. Phase 2 – Core Java and database
+   - Create Model classes.
+   - Implement DAO classes.
+   - Implement CRUD operations.
+   - Understand PreparedStatement and ResultSet.
+   - Implement database transactions.
+3. Phase 3 – Authentication
+   - Registration.
+   - Login and logout.
+   - Password hashing.
+   - Session management.
+   - Role-based access.
+4. Phase 4 – Admin management
+   - Station management.
+   - Train management.
+   - Route management.
+   - Coach and seat configuration.
+   - Schedule management.
+5. Phase 5 – Train search
+   - Source and destination selection.
+   - Journey date validation.
+   - Route sequence validation.
+   - Train search SQL.
+   - Availability calculation.
+6. Phase 6 – Reservation
+   - Passenger details.
+   - Fare calculation.
+   - PNR generation.
+   - Seat allocation.
+   - Booking transaction.
+   - Temporary seat holds.
+7. Phase 7 – Payment and tickets
+   - Mock payment gateway.
+   - Payment verification.
+   - Booking confirmation.
+   - Ticket generation.
+   - PDF ticket.
+8. Phase 8 – Cancellation
+   - Cancellation validation.
+   - Seat release.
+   - Refund calculation.
+   - Refund processing.
+9. Phase 9 – Testing and deployment
+   - Unit testing.
+   - DAO integration testing.
+   - Concurrent booking tests.
+   - WAR packaging.
+   - Tomcat deployment.
+
+# 16. Testing scenarios
+
+Use Postman for your Servlet endpoints and DBeaver for database verification.
+
+These are important test cases:
+
+| Test | Scenario                                        | Expected result         |
+| ---- | ----------------------------------------------- | ----------------------- |
+| TC01 | Register new user                               | Success                 |
+| TC02 | Register duplicate email                        | Failure                 |
+| TC03 | Login with incorrect password                   | Failure                 |
+| TC04 | Search valid train                              | Matching trains         |
+| TC05 | Search invalid route                            | No results              |
+| TC06 | Book one passenger                              | One seat allocated      |
+| TC07 | Book three passengers                           | Three seats allocated   |
+| TC08 | Book unavailable seats                          | Rejected                |
+| TC09 | Payment succeeds                                | Confirmed               |
+| TC10 | Payment fails                                   | Hold released           |
+| TC11 | Two customers book the last seat simultaneously | Only one succeeds       |
+| TC12 | Cancel confirmed ticket                         | Cancellation recorded   |
+| TC13 | Cancel same ticket twice                        | Second attempt rejected |
+| TC14 | Access another user's ticket                    | Unauthorized            |
+
+TC11 is particularly important. It tests whether you understand database concurrency and transaction isolation.
+
+# 17. Deployment architecture
+
+Your initial application can run entirely on your local machine.
+
+[Medium](https://images.openai.com/static-rsc-4/-VrReTAeBa_NsOgM1pGoB1loxCVfGOLEeCaP7xDj_Y_xOlZWb-kablanicvMDc3l3pfH6SY8bORFh90wxXMaGAG6XFcEF8OlvkYGizrfHNG9JO51AQ-oCmFSfJtgiNdjTSpQn2V44AsKe3TwcU0I8L51FXtwkIJKAKgS50yUC3M?purpose=inline)
+
+```
+Browser
+   |
+   v
+http://localhost:8080
+   |
+   v
+Apache Tomcat
+   |
+   v
+TrainBooking.war
+   |
+   v
+Servlets
+   |
+   v
+Service Layer
+   |
+   v
+DAO + JDBC
+   |
+   v
+MySQL Server
+   |
+   v
+train_booking_db
+```
+
+To deploy:
+
+1. Right-click your Maven project.
+2. Select Run As → Maven Build.
+3. Run `clean package`.
+4. Find the WAR file in the `target` directory.
+5. Copy the WAR into Tomcat's `webapps` folder.
+6. Start Tomcat.
+7. Access the application.
+
+Example:
+
+```
+http://localhost:8080/train-booking/
+```
+
+For a production deployment, also configure HTTPS, a connection pool, externalized secrets, database backups, structured logging, monitoring and a real payment gateway.
+
+# 18. What you should understand after completing this project
+
+The project is valuable because it covers practical software engineering scenarios.
+
+Technical interview preparation
+
+You should be able to explain:
+
+1. What happens internally when a Servlet receives an HTTP request?
+2. What is the difference between `Statement` and `PreparedStatement`?
+3. Why should we use DAO and Service layers?
+4. How does JDBC connection management work?
+5. What is the difference between `commit()` and `rollback()`?
+6. Why do we need database transactions for ticket booking?
+7. How do you prevent double booking?
+8. What is the difference between `synchronized` and database row locking?
+9. How do you calculate seat availability for intermediate stations?
+10. How do HTTP sessions work?
+11. What happens when payment succeeds but database confirmation fails?
+12. How does Tomcat deploy a WAR file?
+
+# 19. Let's start implementing – your first assignment
+
+I recommend we follow a hands-on, module-by-module approach. Don't copy the entire project from GitHub. You should write the code, understand the SQL, debug errors and implement the business logic yourself.
+
+
+
+Assignment 01
+
+&#x20;Project initialization and database connectivity
+
+
+
+Complete these tasks first:
+
+Assignment progress
+
+# 0/8
+
+Create TrainTicketBookingSystem as a Maven WAR project in Eclipse.
+
+Configure Java 21 and Tomcat 10.1.
+
+Install and configure MySQL.
+
+Create train_booking_db.
+
+Create the initial users, stations and trains tables.
+
+Create DBConnection.java using JDBC.
+
+Run DBTest.java and verify the MySQL connection.
+
+Insert 5 sample stations and 2 sample trains.
+
+Reset checklist
+
+My recommendation: Complete Assignment 01 before starting the Servlets. Once JDBC connectivity works, we'll implement the User Registration module with Model → DAO → Service → Servlet → JSP, including the complete SQL queries.
+
+I can also guide you through one practical implementation lesson each morning, with coding tasks, SQL exercises and interview questions.
+
+🚆Daily train booking project lessonTap to set up
+
+One rule for this project: Understand every SQL query, every Java method and every business decision. The goal is to become capable of designing and developing a complete backend independently, not merely to make the application run.

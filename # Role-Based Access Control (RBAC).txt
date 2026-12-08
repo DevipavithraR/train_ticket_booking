@@ -1,0 +1,2067 @@
+# Role-Based Access Control (RBAC) – Train Ticket Booking System
+
+For this project, I recommend implementing a fully data-driven Role-Based Access Control (RBAC) system using Core Java, Servlets, JDBC, MySQL and Tomcat.
+
+The important requirement is:
+
+Roles, permissions, API access, user-role assignments and authorization rules must be managed through database records, not hardcoded Java conditions.
+
+For example, you should NOT write:
+
+```
+if (userRole.equals("ADMIN")) {
+    // Allow access
+}
+```
+
+Instead, the application should retrieve the user's assigned roles and permissions from MySQL and authorize each API dynamically.
+
+This approach will let you add new roles, create permissions, assign permissions to roles and change access rules without modifying Java source code.
+
+# 1. Technology and architecture
+
+We will use only the following stack:
+
+| Technology         | Responsibility                          |
+| ------------------ | --------------------------------------- |
+| Core Java 21       | OOP, business logic, validation         |
+| Jakarta Servlets   | HTTP API controllers                    |
+| JDBC               | Database connectivity                   |
+| MySQL 8            | Application data and RBAC configuration |
+| Apache Tomcat 10.1 | Servlet container                       |
+| REST APIs          | Client-server communication             |
+| JSON               | API request and response format         |
+| Maven              | Dependency management                   |
+
+No Spring Security, Spring Boot, Hibernate, JPA, Node.js or external authorization framework.
+
+We will implement authentication and authorization ourselves using Core Java and JDBC.
+
+## Application architecture
+
+[Guide To Design Database For RBAC In MySQL | Tutorials24x7](https://images.openai.com/static-rsc-4/jJRL7H1AMWRTnR7hrJ8gAYdZvQLFhnNlYzp18Q18XMNlKc8E-_73uoJEXZJdUBDS9s5DSTZx8O5cbnkQiV8uAzuVs8wyrhmIXLkaZjB2HFipVNKRdBizjYg1P13oTSbaNXyFYVr3_rw_Enc4sw-sun6DFWcqIe44zB84qY8qtYo?purpose=inline)
+
+[tutorials24x7.com](https://www.tutorials24x7.com/mysql/guide-to-design-database-for-rbac-in-mysql?utm_source=chatgpt.com)
+
+```
+              CLIENT APPLICATION
+                      |
+                      |
+                 REST API
+                      |
+                      v
+               APACHE TOMCAT
+                      |
+                      v
+              AUTHENTICATION FILTER
+                      |
+              Validate user session
+                      |
+                      v
+              AUTHORIZATION FILTER
+                      |
+               Check API permission
+                      |
+                      v
+                CONTROLLER
+                 SERVLETS
+                      |
+                      v
+                 SERVICE
+               BUSINESS LOGIC
+                      |
+                      v
+                   DAO
+                JDBC LAYER
+                      |
+                      v
+                  MYSQL
+          -------------------------
+          | USERS                 |
+          | ROLES                 |
+          | PERMISSIONS           |
+          | USER_ROLES            |
+          | ROLE_PERMISSIONS      |
+          | API_ENDPOINTS         |
+          | API_PERMISSIONS       |
+          -------------------------
+```
+
+# 2. Define system roles dynamically
+
+First, let's identify the business roles.
+
+For a railway booking application, these are the initial roles.
+
+| Role            | Responsibility                                    |
+| --------------- | ------------------------------------------------- |
+| SUPER_ADMIN     | Full system administration                        |
+| ADMIN           | Manage railway operations                         |
+| STATION_MANAGER | Manage assigned station operations                |
+| BOOKING_AGENT   | Create and manage customer bookings               |
+| CUSTOMER        | Search trains and manage own bookings             |
+| SUPPORT_AGENT   | Handle customer complaints and booking assistance |
+| FINANCE_MANAGER | View payments, refunds and financial reports      |
+
+These roles are initial database configuration, not fixed Java enums.
+
+You should also be able to create a new role such as `AUDITOR` directly through an API without rebuilding the application.
+
+## 2.1 Role hierarchy and access rules
+
+| Feature                | Super Admin | Admin | Station Manager | Booking Agent | Customer | Support  | Finance |
+| ---------------------- | ----------- | ----- | --------------- | ------------- | -------- | -------- | ------- |
+| Manage users           | Yes         | Yes   | No              | No            | No       | No       | No      |
+| Manage roles           | Yes         | Yes\* | No              | No            | No       | No       | No      |
+| Manage permissions     | Yes         | Yes\* | No              | No            | No       | No       | No      |
+| Manage trains          | Yes         | Yes   | No              | No            | No       | No       | No      |
+| Manage stations        | Yes         | Yes   | Assigned        | No            | No       | No       | No      |
+| Manage schedules       | Yes         | Yes   | Assigned        | No            | No       | No       | No      |
+| Search trains          | Yes         | Yes   | Yes             | Yes           | Yes      | Yes      | Yes     |
+| Create bookings        | Yes         | Yes   | Yes             | Yes           | Yes      | Assisted | No      |
+| View all bookings      | Yes         | Yes   | Assigned        | Assigned      | No       | Assigned | No      |
+| View own bookings      | Yes         | Yes   | Yes             | Yes           | Yes      | Yes      | No      |
+| Cancel bookings        | Yes         | Yes   | Assigned        | Assigned      | Own      | Assisted | No      |
+| Process refunds        | Yes         | Yes   | No              | No            | No       | No       | Yes     |
+| View financial reports | Yes         | Yes   | No              | No            | No       | No       | Yes     |
+
+`*` Admin's ability to manage roles and permissions should itself be controlled by specific permissions. Super Admin should retain the highest authority.
+
+This is an initial policy matrix. Actual authorization will be decided by database permissions, not this table.
+
+Also, role access alone is insufficient. We will implement resource ownership and data scope checks. For example, a customer with `BOOKING_READ` permission must still only access their own bookings.
+
+# 3. Database design for dynamic RBAC
+
+This is the most important part.
+
+Instead of hardcoding roles and permissions, we will maintain separate relational tables.
+
+## RBAC database relationships
+
+users
+
+user_id (PK)
+
+user_roles
+
+user_id (FK), role_id (FK)
+
+roles
+
+role_id (PK)
+
+role_permissions
+
+role_id (FK), permission_id (FK)
+
+permissions
+
+permission_id (PK)
+
+api_permissions
+
+permission_id (FK), endpoint_id (FK)
+
+api_endpoints
+
+endpoint_id (PK), HTTP method, URL pattern
+
+We need six primary tables:
+
+1. `roles`
+2. `permissions`
+3. `user_roles`
+4. `role_permissions`
+5. `api_endpoints`
+6. `api_permissions`
+
+And we will extend the design with `users`, `api_access_audit`, and resource-scope assignments.
+
+## 3.1 Users table
+
+```
+CREATE TABLE users (
+    user_id BIGINT PRIMARY KEY AUTO_INCREMENT,
+
+    full_name VARCHAR(100) NOT NULL,
+
+    email VARCHAR(150) NOT NULL UNIQUE,
+
+    password_hash VARCHAR(255) NOT NULL,
+
+    status ENUM(
+        'ACTIVE',
+        'INACTIVE',
+        'BLOCKED'
+    ) DEFAULT 'ACTIVE',
+
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+```
+
+## 3.2 Roles table
+
+```
+CREATE TABLE roles (
+    role_id BIGINT PRIMARY KEY AUTO_INCREMENT,
+
+    role_code VARCHAR(50) NOT NULL UNIQUE,
+
+    role_name VARCHAR(100) NOT NULL,
+
+    description VARCHAR(255),
+
+    status BOOLEAN DEFAULT TRUE,
+
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+```
+
+Example records:
+
+| role_id | role_code       | role_name           |
+| ------- | --------------- | ------------------- |
+| 1       | SUPER_ADMIN     | Super Administrator |
+| 2       | ADMIN           | Administrator       |
+| 3       | STATION_MANAGER | Station Manager     |
+| 4       | BOOKING_AGENT   | Booking Agent       |
+| 5       | CUSTOMER        | Customer            |
+| 6       | SUPPORT_AGENT   | Support Agent       |
+| 7       | FINANCE_MANAGER | Finance Manager     |
+
+These are seed records, not hardcoded Java values.
+
+## 3.3 Permissions table
+
+Permissions represent individual business capabilities.
+
+```
+CREATE TABLE permissions (
+    permission_id BIGINT PRIMARY KEY AUTO_INCREMENT,
+
+    permission_code VARCHAR(100) NOT NULL UNIQUE,
+
+    permission_name VARCHAR(150) NOT NULL,
+
+    module_name VARCHAR(100) NOT NULL,
+
+    description VARCHAR(255),
+
+    status BOOLEAN DEFAULT TRUE,
+
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+```
+
+Example permissions:
+
+| Permission code   | Module   |
+| ----------------- | -------- |
+| USER_CREATE       | USER     |
+| USER_READ         | USER     |
+| USER_UPDATE       | USER     |
+| USER_DELETE       | USER     |
+| ROLE_CREATE       | RBAC     |
+| ROLE_READ         | RBAC     |
+| ROLE_UPDATE       | RBAC     |
+| ROLE_DELETE       | RBAC     |
+| PERMISSION_ASSIGN | RBAC     |
+| TRAIN_CREATE      | TRAIN    |
+| TRAIN_READ        | TRAIN    |
+| TRAIN_UPDATE      | TRAIN    |
+| TRAIN_DELETE      | TRAIN    |
+| STATION_CREATE    | STATION  |
+| STATION_READ      | STATION  |
+| SCHEDULE_MANAGE   | SCHEDULE |
+| BOOKING_CREATE    | BOOKING  |
+| BOOKING_READ      | BOOKING  |
+| BOOKING_CANCEL    | BOOKING  |
+| PAYMENT_READ      | PAYMENT  |
+| REFUND_PROCESS    | REFUND   |
+| REPORT_READ       | REPORT   |
+
+You can add more permissions whenever the business requires them.
+
+## 3.4 User roles mapping
+
+A user can have multiple roles.
+
+For example:
+
+- User 101 → CUSTOMER
+- User 102 → BOOKING_AGENT
+- User 103 → STATION_MANAGER + BOOKING_AGENT
+
+```
+CREATE TABLE user_roles (
+    user_role_id BIGINT PRIMARY KEY AUTO_INCREMENT,
+
+    user_id BIGINT NOT NULL,
+
+    role_id BIGINT NOT NULL,
+
+    assigned_by BIGINT,
+
+    assigned_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+
+    FOREIGN KEY (user_id)
+        REFERENCES users(user_id),
+
+    FOREIGN KEY (role_id)
+        REFERENCES roles(role_id),
+
+    FOREIGN KEY (assigned_by)
+        REFERENCES users(user_id),
+
+    UNIQUE(user_id, role_id)
+);
+```
+
+This is a many-to-many relationship.
+
+## 3.5 Role permissions mapping
+
+This table decides what each role can do.
+
+```
+CREATE TABLE role_permissions (
+    role_permission_id BIGINT PRIMARY KEY AUTO_INCREMENT,
+
+    role_id BIGINT NOT NULL,
+
+    permission_id BIGINT NOT NULL,
+
+    assigned_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+
+    FOREIGN KEY (role_id)
+        REFERENCES roles(role_id),
+
+    FOREIGN KEY (permission_id)
+        REFERENCES permissions(permission_id),
+
+    UNIQUE(role_id, permission_id)
+);
+```
+
+Example:
+
+| Role            | Permission     |
+| --------------- | -------------- |
+| ADMIN           | TRAIN_CREATE   |
+| ADMIN           | TRAIN_READ     |
+| ADMIN           | TRAIN_UPDATE   |
+| BOOKING_AGENT   | BOOKING_CREATE |
+| BOOKING_AGENT   | BOOKING_READ   |
+| CUSTOMER        | TRAIN_READ     |
+| CUSTOMER        | BOOKING_CREATE |
+| CUSTOMER        | BOOKING_READ   |
+| FINANCE_MANAGER | PAYMENT_READ   |
+| FINANCE_MANAGER | REFUND_PROCESS |
+
+If you want to remove `TRAIN_DELETE` from ADMIN, delete that mapping record. No Java code changes required.
+
+## 3.6 API endpoints table
+
+This is where we make API authorization data-driven.
+
+Instead of writing permission checks separately inside every Servlet, we maintain API configurations in MySQL.
+
+```
+CREATE TABLE api_endpoints (
+    endpoint_id BIGINT PRIMARY KEY AUTO_INCREMENT,
+
+    endpoint_name VARCHAR(150) NOT NULL,
+
+    http_method VARCHAR(10) NOT NULL,
+
+    url_pattern VARCHAR(255) NOT NULL,
+
+    is_public BOOLEAN DEFAULT FALSE,
+
+    status BOOLEAN DEFAULT TRUE,
+
+    description VARCHAR(255),
+
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+
+    UNIQUE(http_method, url_pattern)
+);
+```
+
+Example records:
+
+| Endpoint                    | Method | Public |
+| --------------------------- | ------ | ------ |
+| `/api/auth/register`        | POST   | Yes    |
+| `/api/auth/login`           | POST   | Yes    |
+| `/api/trains`               | GET    | No     |
+| `/api/trains`               | POST   | No     |
+| `/api/trains/{id}`          | PUT    | No     |
+| `/api/bookings`             | POST   | No     |
+| `/api/bookings/my`          | GET    | No     |
+| `/api/bookings/{id}`        | GET    | No     |
+| `/api/bookings/{id}/cancel` | POST   | No     |
+| `/api/refunds/{id}/process` | POST   | No     |
+
+## 3.7 API permissions mapping
+
+This table associates an API with the permission required to access it.
+
+```
+CREATE TABLE api_permissions (
+    api_permission_id BIGINT PRIMARY KEY AUTO_INCREMENT,
+
+    endpoint_id BIGINT NOT NULL,
+
+    permission_id BIGINT NOT NULL,
+
+    FOREIGN KEY (endpoint_id)
+        REFERENCES api_endpoints(endpoint_id),
+
+    FOREIGN KEY (permission_id)
+        REFERENCES permissions(permission_id),
+
+    UNIQUE(endpoint_id, permission_id)
+);
+```
+
+Example:
+
+| API endpoint                     | Required permission |
+| -------------------------------- | ------------------- |
+| GET `/api/trains`                | TRAIN_READ          |
+| POST `/api/trains`               | TRAIN_CREATE        |
+| PUT `/api/trains/{id}`           | TRAIN_UPDATE        |
+| POST `/api/bookings`             | BOOKING_CREATE      |
+| GET `/api/bookings/my`           | BOOKING_READ        |
+| POST `/api/bookings/{id}/cancel` | BOOKING_CANCEL      |
+| POST `/api/refunds/{id}/process` | REFUND_PROCESS      |
+
+Now consider this scenario:
+
+You create a new permission:
+
+```
+TRAIN_EXPORT
+```
+
+Then you create an API endpoint:
+
+```
+GET /api/trains/export
+```
+
+Then you associate that endpoint with `TRAIN_EXPORT`.
+
+Finally, you assign `TRAIN_EXPORT` to the `ADMIN` role.
+
+The authorization configuration is complete without changing the Java authorization code.
+
+Important distinction: Java Servlet URL mappings and the actual controller implementations still exist in Java. What becomes dynamic is the authorization policy attached to those APIs. A database cannot create executable Java business logic by itself.
+
+# 4. Initial database configuration
+
+Let's populate the initial roles and permissions.
+
+These are database seed operations. They should be executed during initial database setup, not inside Java source code.
+
+## 4.1 Insert roles
+
+```
+INSERT INTO roles
+(role_code, role_name, description)
+VALUES
+('SUPER_ADMIN', 'Super Administrator', 'Full system control'),
+('ADMIN', 'Administrator', 'Railway administration'),
+('STATION_MANAGER', 'Station Manager', 'Assigned station management'),
+('BOOKING_AGENT', 'Booking Agent', 'Booking operations'),
+('CUSTOMER', 'Customer', 'Customer reservation operations'),
+('SUPPORT_AGENT', 'Support Agent', 'Customer support operations'),
+('FINANCE_MANAGER', 'Finance Manager', 'Payments and refunds');
+```
+
+## 4.2 Insert permissions
+
+```
+INSERT INTO permissions
+(permission_code, permission_name, module_name)
+VALUES
+
+('USER_CREATE', 'Create User', 'USER'),
+('USER_READ', 'View Users', 'USER'),
+('USER_UPDATE', 'Update User', 'USER'),
+('USER_DELETE', 'Delete User', 'USER'),
+
+('ROLE_CREATE', 'Create Role', 'RBAC'),
+('ROLE_READ', 'View Roles', 'RBAC'),
+('ROLE_UPDATE', 'Update Role', 'RBAC'),
+('ROLE_DELETE', 'Delete Role', 'RBAC'),
+
+('PERMISSION_READ', 'View Permissions', 'RBAC'),
+('PERMISSION_ASSIGN', 'Assign Permissions', 'RBAC'),
+
+('TRAIN_CREATE', 'Create Train', 'TRAIN'),
+('TRAIN_READ', 'View Trains', 'TRAIN'),
+('TRAIN_UPDATE', 'Update Train', 'TRAIN'),
+('TRAIN_DELETE', 'Delete Train', 'TRAIN'),
+
+('STATION_CREATE', 'Create Station', 'STATION'),
+('STATION_READ', 'View Stations', 'STATION'),
+('STATION_UPDATE', 'Update Station', 'STATION'),
+
+('BOOKING_CREATE', 'Create Booking', 'BOOKING'),
+('BOOKING_READ', 'View Bookings', 'BOOKING'),
+('BOOKING_CANCEL', 'Cancel Booking', 'BOOKING'),
+
+('PAYMENT_READ', 'View Payments', 'PAYMENT'),
+('REFUND_PROCESS', 'Process Refund', 'REFUND'),
+
+('REPORT_READ', 'View Reports', 'REPORT');
+```
+
+## 4.3 Assign permissions to roles
+
+For initial configuration, we can use SQL joins rather than manually entering permission IDs.
+
+```
+-- SUPER_ADMIN gets every active permission
+
+INSERT INTO role_permissions(role_id, permission_id)
+
+SELECT r.role_id, p.permission_id
+
+FROM roles r
+
+CROSS JOIN permissions p
+
+WHERE r.role_code = 'SUPER_ADMIN'
+  AND p.status = TRUE;
+```
+
+For ADMIN:
+
+```
+INSERT INTO role_permissions(role_id, permission_id)
+
+SELECT r.role_id, p.permission_id
+
+FROM roles r
+
+JOIN permissions p
+
+WHERE r.role_code = 'ADMIN'
+
+AND p.permission_code IN (
+    'USER_CREATE',
+    'USER_READ',
+    'USER_UPDATE',
+
+    'ROLE_CREATE',
+    'ROLE_READ',
+    'ROLE_UPDATE',
+
+    'PERMISSION_READ',
+    'PERMISSION_ASSIGN',
+
+    'TRAIN_CREATE',
+    'TRAIN_READ',
+    'TRAIN_UPDATE',
+    'TRAIN_DELETE',
+
+    'STATION_CREATE',
+    'STATION_READ',
+    'STATION_UPDATE',
+
+    'BOOKING_READ',
+    'BOOKING_CANCEL',
+
+    'PAYMENT_READ',
+    'REFUND_PROCESS',
+    'REPORT_READ'
+);
+```
+
+For CUSTOMER:
+
+```
+INSERT INTO role_permissions(role_id, permission_id)
+
+SELECT r.role_id, p.permission_id
+
+FROM roles r
+
+JOIN permissions p
+
+WHERE r.role_code = 'CUSTOMER'
+
+AND p.permission_code IN (
+    'TRAIN_READ',
+    'STATION_READ',
+    'BOOKING_CREATE',
+    'BOOKING_READ',
+    'BOOKING_CANCEL'
+);
+```
+
+Repeat this mapping for the remaining roles according to your access matrix.
+
+## 4.4 Insert API endpoints
+
+```
+INSERT INTO api_endpoints
+(endpoint_name, http_method, url_pattern, is_public)
+VALUES
+
+('User Registration', 'POST', '/api/auth/register', TRUE),
+
+('User Login', 'POST', '/api/auth/login', TRUE),
+
+('Train Search', 'GET', '/api/trains', FALSE),
+
+('Create Train', 'POST', '/api/trains', FALSE),
+
+('Update Train', 'PUT', '/api/trains/{id}', FALSE),
+
+('Create Booking', 'POST', '/api/bookings', FALSE),
+
+('My Bookings', 'GET', '/api/bookings/my', FALSE),
+
+('Booking Details', 'GET', '/api/bookings/{id}', FALSE),
+
+('Cancel Booking', 'POST', '/api/bookings/{id}/cancel', FALSE);
+```
+
+## 4.5 Associate API endpoints with permissions
+
+```
+INSERT INTO api_permissions
+(endpoint_id, permission_id)
+
+SELECT
+    e.endpoint_id,
+    p.permission_id
+
+FROM api_endpoints e
+
+JOIN permissions p
+
+ON p.permission_code = CASE
+
+    WHEN e.endpoint_name = 'Train Search'
+        THEN 'TRAIN_READ'
+
+    WHEN e.endpoint_name = 'Create Train'
+        THEN 'TRAIN_CREATE'
+
+    WHEN e.endpoint_name = 'Update Train'
+        THEN 'TRAIN_UPDATE'
+
+    WHEN e.endpoint_name = 'Create Booking'
+        THEN 'BOOKING_CREATE'
+
+    WHEN e.endpoint_name = 'My Bookings'
+        THEN 'BOOKING_READ'
+
+    WHEN e.endpoint_name = 'Booking Details'
+        THEN 'BOOKING_READ'
+
+    WHEN e.endpoint_name = 'Cancel Booking'
+        THEN 'BOOKING_CANCEL'
+
+END
+
+WHERE e.is_public = FALSE
+  AND e.endpoint_name IN (
+      'Train Search',
+      'Create Train',
+      'Update Train',
+      'Create Booking',
+      'My Bookings',
+      'Booking Details',
+      'Cancel Booking'
+  );
+```
+
+This makes the endpoint-to-permission relationship configurable in the database.
+
+For a more generic configuration, you can add `permission_code` as a separate seed mapping in your SQL migration instead of relying on endpoint names.
+
+# 5. Java implementation – Authentication and Authorization
+
+Now let's implement the backend.
+
+The main components will be:
+
+| Java class             | Responsibility                    |
+| ---------------------- | --------------------------------- |
+| `DBConnection`         | Database connection               |
+| `UserDAO`              | Retrieve user information         |
+| `RoleDAO`              | Retrieve assigned roles           |
+| `PermissionDAO`        | Retrieve permissions              |
+| `EndpointDAO`          | Retrieve API access configuration |
+| `AuthService`          | Validate login                    |
+| `AuthorizationService` | Check permissions                 |
+| `AuthenticationFilter` | Validate logged-in user           |
+| `AuthorizationFilter`  | Validate API permission           |
+| `LoginServlet`         | Login API                         |
+| `RoleServlet`          | Role management API               |
+| `PermissionServlet`    | Permission management API         |
+
+## 5.1 JDBC database connection
+
+Use a connection pool for the Tomcat application.
+
+Add the HikariCP dependency from the earlier Maven configuration.
+
+`DBConnection.java`
+
+```
+
+package com.trainbooking.config;
+
+import java.sql.Connection;
+import java.sql.SQLException;
+
+import com.zaxxer.hikari.HikariConfig;
+import com.zaxxer.hikari.HikariDataSource;
+
+public class DBConnection {
+
+    private static final HikariDataSource DATA_SOURCE;
+
+    static {
+
+        HikariConfig config = new HikariConfig();
+
+        config.setJdbcUrl(
+            System.getenv("DB_URL")
+        );
+
+        config.setUsername(
+            System.getenv("DB_USERNAME")
+        );
+
+        config.setPassword(
+            System.getenv("DB_PASSWORD")
+        );
+
+        config.setMaximumPoolSize(10);
+
+        config.setMinimumIdle(2);
+
+        config.setConnectionTimeout(30000);
+
+        DATA_SOURCE = new HikariDataSource(config);
+    }
+
+    public static Connection getConnection()
+            throws SQLException {
+
+        return DATA_SOURCE.getConnection();
+    }
+
+    public static void shutdown() {
+
+        if (DATA_SOURCE != null) {
+            DATA_SOURCE.close();
+        }
+    }
+}
+
+```
+
+Set your environment variables:
+
+```
+DB_URL=jdbc:mysql://localhost:3306/train_booking_db
+DB_USERNAME=root
+DB_PASSWORD=your_password
+```
+
+In Tomcat, configure these in its runtime environment. Register a ServletContextListener to close the pool when the application shuts down.
+
+## 5.2 UserDAO – retrieve user information
+
+```
+package com.trainbooking.dao;
+
+import java.sql.Connection;
+import java.sql.PreparedStatement;
+import java.sql.ResultSet;
+
+import com.trainbooking.config.DBConnection;
+import com.trainbooking.model.User;
+
+public class UserDAO {
+
+    public User findByEmail(String email)
+            throws Exception {
+
+        String sql = """
+            SELECT user_id,
+                   full_name,
+                   email,
+                   password_hash,
+                   status
+            FROM users
+            WHERE email = ?
+            """;
+
+        try (
+            Connection con = DBConnection.getConnection();
+
+            PreparedStatement ps =
+                con.prepareStatement(sql)
+        ) {
+
+            ps.setString(1, email);
+
+            try (ResultSet rs = ps.executeQuery()) {
+
+                if (rs.next()) {
+
+                    User user = new User();
+
+                    user.setUserId(rs.getLong("user_id"));
+
+                    user.setFullName(
+                        rs.getString("full_name")
+                    );
+
+                    user.setEmail(
+                        rs.getString("email")
+                    );
+
+                    user.setPasswordHash(
+                        rs.getString("password_hash")
+                    );
+
+                    user.setStatus(
+                        rs.getString("status")
+                    );
+
+                    return user;
+                }
+            }
+        }
+
+        return null;
+    }
+}
+```
+
+Notice that we don't retrieve a hardcoded role.
+
+Roles are loaded separately from the `user_roles` table.
+
+## 5.3 PermissionDAO – dynamically retrieve permissions
+
+This is the core of the RBAC system.
+
+```
+package com.trainbooking.dao;
+
+import java.sql.Connection;
+import java.sql.PreparedStatement;
+import java.sql.ResultSet;
+import java.util.HashSet;
+import java.util.Set;
+
+import com.trainbooking.config.DBConnection;
+
+public class PermissionDAO {
+
+    public Set<String> getUserPermissions(long userId)
+            throws Exception {
+
+        Set<String> permissions = new HashSet<>();
+
+        String sql = """
+            SELECT DISTINCT p.permission_code
+
+            FROM user_roles ur
+
+            JOIN roles r
+                ON r.role_id = ur.role_id
+
+            JOIN role_permissions rp
+                ON rp.role_id = r.role_id
+
+            JOIN permissions p
+                ON p.permission_id = rp.permission_id
+
+            WHERE ur.user_id = ?
+
+              AND r.status = TRUE
+
+              AND p.status = TRUE
+            """;
+
+        try (
+            Connection con = DBConnection.getConnection();
+
+            PreparedStatement ps =
+                con.prepareStatement(sql)
+        ) {
+
+            ps.setLong(1, userId);
+
+            try (ResultSet rs = ps.executeQuery()) {
+
+                while (rs.next()) {
+
+                    permissions.add(
+                        rs.getString("permission_code")
+                    );
+                }
+            }
+        }
+
+        return permissions;
+    }
+}
+```
+
+Example result:
+
+```
+User ID: 105
+
+Permissions:
+
+TRAIN_READ
+STATION_READ
+BOOKING_CREATE
+BOOKING_READ
+BOOKING_CANCEL
+```
+
+These values are retrieved from MySQL, not Java constants.
+
+# 6. Implement the database-driven security filter
+
+We will use one central `SecurityFilter` to enforce API access.
+
+The filter will:
+
+1. Identify the requested API.
+2. Retrieve its configuration from MySQL.
+3. Check whether the endpoint is public.
+4. Validate the authenticated session.
+5. Retrieve the user's active permissions.
+6. Match the required permission.
+7. Allow or reject the request.
+
+No individual Servlet needs to contain role-checking logic.
+
+## 6.1 Security flow
+
+## Request authorization flow
+
+Incoming API Request
+
+Find API configuration in MySQL
+
+Is the endpoint registered and active?
+
+No
+
+Reject request
+
+Yes
+
+Continue
+
+Is endpoint public?
+
+Yes
+
+Continue to Servlet
+
+No
+
+Validate session
+
+Retrieve user permissions from MySQL
+
+Does user have required permission?
+
+No
+
+HTTP 403 Forbidden
+
+Yes
+
+Execute Servlet
+
+## 6.2 Create API endpoint model
+
+`ApiEndpoint.java`
+
+```
+package com.trainbooking.model;
+
+public class ApiEndpoint {
+
+    private long endpointId;
+
+    private String httpMethod;
+
+    private String urlPattern;
+
+    private boolean publicEndpoint;
+
+    public long getEndpointId() {
+        return endpointId;
+    }
+
+    public void setEndpointId(long endpointId) {
+        this.endpointId = endpointId;
+    }
+
+    public String getHttpMethod() {
+        return httpMethod;
+    }
+
+    public void setHttpMethod(String httpMethod) {
+        this.httpMethod = httpMethod;
+    }
+
+    public String getUrlPattern() {
+        return urlPattern;
+    }
+
+    public void setUrlPattern(String urlPattern) {
+        this.urlPattern = urlPattern;
+    }
+
+    public boolean isPublicEndpoint() {
+        return publicEndpoint;
+    }
+
+    public void setPublicEndpoint(boolean publicEndpoint) {
+        this.publicEndpoint = publicEndpoint;
+    }
+}
+```
+
+## 6.3 EndpointDAO
+
+The DAO retrieves active API configurations.
+
+```
+package com.trainbooking.dao;
+
+import java.sql.Connection;
+import java.sql.PreparedStatement;
+import java.sql.ResultSet;
+import java.util.ArrayList;
+import java.util.List;
+
+import com.trainbooking.config.DBConnection;
+import com.trainbooking.model.ApiEndpoint;
+
+public class EndpointDAO {
+
+    public List<ApiEndpoint> findByMethod(
+            String method) throws Exception {
+
+        List<ApiEndpoint> endpoints = new ArrayList<>();
+
+        String sql = """
+            SELECT endpoint_id,
+                   http_method,
+                   url_pattern,
+                   is_public
+
+            FROM api_endpoints
+
+            WHERE http_method = ?
+              AND status = TRUE
+            """;
+
+        try (
+            Connection con = DBConnection.getConnection();
+
+            PreparedStatement ps =
+                con.prepareStatement(sql)
+        ) {
+
+            ps.setString(1, method);
+
+            try (ResultSet rs = ps.executeQuery()) {
+
+                while (rs.next()) {
+
+                    ApiEndpoint endpoint = new ApiEndpoint();
+
+                    endpoint.setEndpointId(
+                        rs.getLong("endpoint_id")
+                    );
+
+                    endpoint.setHttpMethod(
+                        rs.getString("http_method")
+                    );
+
+                    endpoint.setUrlPattern(
+                        rs.getString("url_pattern")
+                    );
+
+                    endpoint.setPublicEndpoint(
+                        rs.getBoolean("is_public")
+                    );
+
+                    endpoints.add(endpoint);
+                }
+            }
+        }
+
+        return endpoints;
+    }
+}
+```
+
+## 6.4 Dynamic URL pattern matching
+
+We need to support patterns such as:
+
+```
+/api/bookings/{id}
+/api/trains/{id}
+/api/bookings/{id}/cancel
+```
+
+Create `ApiPathMatcher.java`.
+
+```
+package com.trainbooking.util;
+
+public class ApiPathMatcher {
+
+    public static boolean matches(
+            String pattern,
+            String actualPath) {
+
+        String[] expected = pattern.split("/");
+        String[] actual = actualPath.split("/");
+
+        if (expected.length != actual.length) {
+            return false;
+        }
+
+        for (int i = 0; i < expected.length; i++) {
+
+            String part = expected[i];
+
+            if (part.startsWith("{")
+                    && part.endsWith("}")) {
+
+                if (actual[i].isBlank()) {
+                    return false;
+                }
+
+            } else if (!part.equals(actual[i])) {
+
+                return false;
+            }
+        }
+
+        return true;
+    }
+}
+```
+
+Example:
+
+```
+ApiPathMatcher.matches(
+    "/api/bookings/{id}",
+    "/api/bookings/105"
+);
+
+// true
+```
+
+```
+ApiPathMatcher.matches(
+    "/api/bookings/{id}/cancel",
+    "/api/bookings/105/cancel"
+);
+
+// true
+```
+
+For this learning version, use exact segment matching. Avoid ambiguous route patterns and add a route uniqueness/priority validation rule when registering endpoints.
+
+## 6.5 Retrieve required API permissions
+
+Add this method to `PermissionDAO`:
+
+```
+public Set<String> getEndpointPermissions(
+        long endpointId) throws Exception {
+
+    Set<String> permissions = new HashSet<>();
+
+    String sql = """
+        SELECT p.permission_code
+
+        FROM api_permissions ap
+
+        JOIN permissions p
+            ON p.permission_id = ap.permission_id
+
+        WHERE ap.endpoint_id = ?
+          AND p.status = TRUE
+        """;
+
+    try (
+        Connection con = DBConnection.getConnection();
+
+        PreparedStatement ps =
+            con.prepareStatement(sql)
+    ) {
+
+        ps.setLong(1, endpointId);
+
+        try (ResultSet rs = ps.executeQuery()) {
+
+            while (rs.next()) {
+
+                permissions.add(
+                    rs.getString("permission_code")
+                );
+            }
+        }
+    }
+
+    return permissions;
+}
+```
+
+## 6.6 SecurityFilter.java
+
+This is the central authorization component.
+
+```
+
+package com.trainbooking.filter;
+
+import java.io.IOException;
+import java.util.List;
+import java.util.Set;
+
+import jakarta.servlet.Filter;
+import jakarta.servlet.FilterChain;
+import jakarta.servlet.ServletException;
+import jakarta.servlet.ServletRequest;
+import jakarta.servlet.ServletResponse;
+import jakarta.servlet.annotation.WebFilter;
+import jakarta.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpServletResponse;
+import jakarta.servlet.http.HttpSession;
+
+import com.trainbooking.dao.EndpointDAO;
+import com.trainbooking.dao.PermissionDAO;
+import com.trainbooking.model.ApiEndpoint;
+import com.trainbooking.util.ApiPathMatcher;
+
+@WebFilter("/api/*")
+public class SecurityFilter implements Filter {
+
+    private EndpointDAO endpointDAO;
+    private PermissionDAO permissionDAO;
+
+    @Override
+    public void init(
+            jakarta.servlet.FilterConfig config) {
+
+        endpointDAO = new EndpointDAO();
+        permissionDAO = new PermissionDAO();
+    }
+
+    @Override
+    public void doFilter(
+            ServletRequest request,
+            ServletResponse response,
+            FilterChain chain)
+            throws IOException, ServletException {
+
+        HttpServletRequest req =
+            (HttpServletRequest) request;
+
+        HttpServletResponse res =
+            (HttpServletResponse) response;
+
+        try {
+
+            String method = req.getMethod();
+
+            String path = req.getRequestURI()
+                .substring(req.getContextPath().length());
+
+            // 1. Find endpoint configuration
+
+            List<ApiEndpoint> endpoints =
+                endpointDAO.findByMethod(method);
+
+            ApiEndpoint matchedEndpoint = null;
+
+            for (ApiEndpoint endpoint : endpoints) {
+
+                if (ApiPathMatcher.matches(
+                        endpoint.getUrlPattern(), path)) {
+
+                    matchedEndpoint = endpoint;
+                    break;
+                }
+            }
+
+            // 2. Deny unregistered endpoints
+
+            if (matchedEndpoint == null) {
+
+                res.sendError(404, "API not registered");
+                return;
+            }
+
+            // 3. Public endpoint
+
+            if (matchedEndpoint.isPublicEndpoint()) {
+
+                chain.doFilter(request, response);
+                return;
+            }
+
+            // 4. Check authenticated session
+
+            HttpSession session = req.getSession(false);
+
+            if (session == null ||
+                    session.getAttribute("userId") == null) {
+
+                res.sendError(401, "Authentication required");
+                return;
+            }
+
+            long userId =
+                (Long) session.getAttribute("userId");
+
+            // 5. Retrieve permissions dynamically
+
+            Set<String> userPermissions =
+                permissionDAO.getUserPermissions(userId);
+
+            Set<String> requiredPermissions =
+                permissionDAO.getEndpointPermissions(
+                    matchedEndpoint.getEndpointId()
+                );
+
+            // 6. Deny endpoints without a configured
+            // permission. Deny by default.
+
+            if (requiredPermissions.isEmpty()) {
+
+                res.sendError(
+                    403,
+                    "API permission not configured"
+                );
+
+                return;
+            }
+
+            // 7. Check access
+
+            boolean authorized =
+                userPermissions.stream()
+                    .anyMatch(requiredPermissions::contains);
+
+            if (!authorized) {
+
+                res.sendError(
+                    403,
+                    "You don't have permission to access this API"
+                );
+
+                return;
+            }
+
+            // 8. Continue to Servlet
+
+            chain.doFilter(request, response);
+
+        } catch (Exception e) {
+
+            throw new ServletException(
+                "Authorization validation failed", e
+            );
+        }
+    }
+}
+
+```
+
+This example uses an ANY-of-the-required-permissions policy. For APIs requiring multiple permissions simultaneously, add an explicit authorization mode to the endpoint configuration and enforce ALL instead.
+
+For the initial version, the filter reads permissions from the database on each request. This keeps role and permission changes effective on the next request. Later, you can introduce a cache with explicit invalidation whenever user-role or role-permission assignments change.
+
+Security note: In a real deployment, return structured JSON error responses rather than container-generated error pages. Also, authenticate sessions using server-generated session IDs, rotate the session ID after login, configure secure cookies and implement CSRF protection for cookie-authenticated state-changing requests.
+
+# 7. Role management – dynamic APIs
+
+Now we will create APIs to manage the RBAC configuration itself.
+
+The administrator should be able to manage roles and permissions through APIs.
+
+## 7.1 Role management APIs
+
+| Method | Endpoint                                     | Permission        |
+| ------ | -------------------------------------------- | ----------------- |
+| POST   | `/api/roles`                                 | ROLE_CREATE       |
+| GET    | `/api/roles`                                 | ROLE_READ         |
+| GET    | `/api/roles/{id}`                            | ROLE_READ         |
+| PUT    | `/api/roles/{id}`                            | ROLE_UPDATE       |
+| DELETE | `/api/roles/{id}`                            | ROLE_DELETE       |
+| POST   | `/api/roles/{id}/permissions`                | PERMISSION_ASSIGN |
+| GET    | `/api/roles/{id}/permissions`                | ROLE_READ         |
+| DELETE | `/api/roles/{id}/permissions/{permissionId}` | PERMISSION_ASSIGN |
+
+## 7.2 Permission management APIs
+
+| Method | Endpoint                | Permission        |
+| ------ | ----------------------- | ----------------- |
+| POST   | `/api/permissions`      | PERMISSION_CREATE |
+| GET    | `/api/permissions`      | PERMISSION_READ   |
+| PUT    | `/api/permissions/{id}` | PERMISSION_UPDATE |
+| DELETE | `/api/permissions/{id}` | PERMISSION_DELETE |
+
+Add these permission records to MySQL as part of your seed configuration.
+
+## 7.3 Assign roles to users
+
+| Method | Endpoint                         | Permission       |
+| ------ | -------------------------------- | ---------------- |
+| POST   | `/api/users/{id}/roles`          | USER_ROLE_ASSIGN |
+| GET    | `/api/users/{id}/roles`          | USER_ROLE_READ   |
+| DELETE | `/api/users/{id}/roles/{roleId}` | USER_ROLE_ASSIGN |
+
+Example request:
+
+```
+POST /api/users/105/roles
+Content-Type: application/json
+```
+
+```
+{
+    "roleId": 4
+}
+```
+
+This assigns the BOOKING_AGENT role to user 105.
+
+The Java service will:
+
+1. Validate that the user exists.
+2. Validate that the role exists and is active.
+3. Validate that the acting administrator has `USER_ROLE_ASSIGN`.
+4. Prevent duplicate assignments.
+5. Insert into `user_roles`.
+6. Record who assigned the role.
+7. Write an audit record.
+
+Never accept a user ID or role assignment from the request without checking the caller's authorization.
+
+## 7.4 Assign permissions to roles
+
+Example:
+
+```
+POST /api/roles/4/permissions
+Content-Type: application/json
+```
+
+```
+{
+    "permissionIds": [1, 2, 15, 16, 17]
+}
+```
+
+Service implementation concept:
+
+```
+public void assignPermissions(
+        long roleId,
+        List<Long> permissionIds) throws Exception {
+
+    // Validate role.
+
+    // Validate all permission IDs.
+
+    // Start transaction.
+
+    // Insert role_permissions mappings.
+
+    // Commit transaction.
+
+    // Rollback if any operation fails.
+}
+```
+
+Use JDBC batch inserts and a unique constraint to prevent duplicate mappings.
+
+# 8. Resource-level authorization – very important
+
+There is another important security issue.
+
+Suppose CUSTOMER has:
+
+```
+BOOKING_READ
+```
+
+And the following API exists:
+
+```
+GET /api/bookings/105
+```
+
+If the booking belongs to another customer, should the user be able to view it?
+
+No.
+
+The permission only establishes that the user can view bookings in principle. It does not grant access to every customer's booking.
+
+We need resource-level validation.
+
+For example:
+
+```
+SELECT
+    b.booking_id,
+    b.pnr,
+    b.booking_status,
+    b.total_fare
+
+FROM bookings b
+
+WHERE b.booking_id = ?
+  AND (
+      b.user_id = ?
+      OR ? = TRUE
+  );
+```
+
+Parameters:
+
+- Booking ID.
+- Logged-in user ID.
+- A privileged cross-user access flag derived from the caller's verified permission and business scope.
+
+Do not accept that third parameter directly from the client.
+
+A cleaner approach is to build separate DAO queries:
+
+```
+findByIdAndUserId(bookingId, userId);
+
+findById(bookingId);
+```
+
+The Service layer selects the appropriate operation after verifying the user's access scope.
+
+## 8.1 Station-level data access
+
+A Station Manager should only manage assigned stations.
+
+Create another mapping table:
+
+```
+CREATE TABLE user_station_assignments (
+
+    assignment_id BIGINT PRIMARY KEY AUTO_INCREMENT,
+
+    user_id BIGINT NOT NULL,
+
+    station_id BIGINT NOT NULL,
+
+    assigned_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+
+    FOREIGN KEY (user_id)
+        REFERENCES users(user_id),
+
+    FOREIGN KEY (station_id)
+        REFERENCES stations(station_id),
+
+    UNIQUE(user_id, station_id)
+);
+```
+
+Now a Station Manager can manage only assigned stations.
+
+For example:
+
+| User | Assigned station |
+| ---- | ---------------- |
+| 201  | Chennai Egmore   |
+| 201  | Tambaram         |
+| 202  | Madurai          |
+| 203  | Tirunelveli      |
+
+The Java Service checks the assignment before allowing an update.
+
+This is called data-level authorization or resource-level access control.
+
+# 9. API response standards
+
+All APIs should return consistent responses.
+
+For example:
+
+200 OK
+
+```
+{
+    "success": true,
+    "message": "Access granted",
+    "data": {
+        "userId": 105,
+        "permissions": [
+            "TRAIN_READ",
+            "BOOKING_CREATE",
+            "BOOKING_READ"
+        ]
+    }
+}
+```
+
+401 Unauthorized
+
+```
+{
+    "success": false,
+    "message": "Authentication required"
+}
+```
+
+403 Forbidden
+
+```
+{
+    "success": false,
+    "message": "Insufficient permissions"
+}
+```
+
+404 Not Found
+
+```
+{
+    "success": false,
+    "message": "API endpoint not registered"
+}
+```
+
+Recommended HTTP status codes:
+
+| Status | Meaning                         |
+| ------ | ------------------------------- |
+| 200    | Successful request              |
+| 201    | Resource created                |
+| 400    | Invalid request                 |
+| 401    | Authentication required         |
+| 403    | Permission denied               |
+| 404    | Resource/API not found          |
+| 409    | Duplicate/conflicting operation |
+| 500    | Internal server error           |
+
+You can use Gson as a small Java library for JSON serialization/deserialization. It doesn't introduce another programming language or backend framework.
+
+# 10. Audit logging – track all access changes
+
+In a real application, you should know who changed a role or permission and when.
+
+Create an audit table:
+
+```
+CREATE TABLE security_audit_logs (
+
+    audit_id BIGINT PRIMARY KEY AUTO_INCREMENT,
+
+    user_id BIGINT,
+
+    action VARCHAR(100) NOT NULL,
+
+    entity_type VARCHAR(100),
+
+    entity_id BIGINT,
+
+    old_value TEXT,
+
+    new_value TEXT,
+
+    ip_address VARCHAR(50),
+
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+
+    FOREIGN KEY (user_id)
+        REFERENCES users(user_id)
+);
+```
+
+Example audit records:
+
+| User      | Action                  | Entity         |
+| --------- | ----------------------- | -------------- |
+| Admin 101 | ROLE_CREATED            | AUDITOR        |
+| Admin 101 | PERMISSION_ASSIGNED     | TRAIN_READ     |
+| Admin 101 | USER_ROLE_ASSIGNED      | User 105       |
+| Admin 102 | ROLE_PERMISSION_REMOVED | BOOKING_CANCEL |
+
+Also consider a separate API access log containing endpoint, method, response status, request ID and execution time. Avoid storing passwords, session tokens, payment secrets or unnecessary personal information.
+
+# 11. Complete authentication workflow
+
+Let's connect everything together.
+
+When a user logs in:
+
+## Login and permission loading
+
+1. Customer sends email and password.
+2. `LoginServlet` receives the request.
+3. `AuthService` retrieves the user from MySQL.
+4. Verify password hash.
+5. Check whether the account is active.
+6. Load the user's assigned roles.
+7. Load the user's permissions.
+8. Regenerate the HTTP session ID.
+9. Store authenticated user ID in session.
+10. Return successful login response.
+
+Example session information:
+
+```
+SESSION
+   |
+   |-- userId = 105
+   |
+   |-- authenticated = true
+   |
+   |-- permissions = {
+          TRAIN_READ,
+          BOOKING_CREATE,
+          BOOKING_READ
+       }
+```
+
+For the initial implementation, you can store the user ID in the session and query active permissions through the DAO on every protected API request. You don't need to store a potentially stale permission list in the session.
+
+After login, a customer requests:
+
+```
+GET /api/trains
+```
+
+The SecurityFilter checks the database and verifies:
+
+```
+Endpoint:
+GET /api/trains
+
+Required permission:
+TRAIN_READ
+
+Logged-in user:
+105
+
+User's active permission:
+TRAIN_READ
+
+Result:
+ACCESS GRANTED
+```
+
+If the user requests:
+
+```
+POST /api/trains
+```
+
+The required permission becomes:
+
+```
+TRAIN_CREATE
+```
+
+If user 105 doesn't have that permission:
+
+```
+HTTP 403 FORBIDDEN
+```
+
+This is the expected behaviour.
+
+# 12. Complete API architecture
+
+Here is the API structure I recommend for the whole project.
+
+| Module         | API group                  | Main operations                  |
+| -------------- | -------------------------- | -------------------------------- |
+| Authentication | `/api/auth/*`              | Register, login, logout, profile |
+| Users          | `/api/users/*`             | Create, read, update, deactivate |
+| Roles          | `/api/roles/*`             | Create, update, delete, list     |
+| Permissions    | `/api/permissions/*`       | Create, update, list, deactivate |
+| Role Mapping   | `/api/roles/*/permissions` | Assign and revoke                |
+| User Mapping   | `/api/users/*/roles`       | Assign and revoke                |
+| Stations       | `/api/stations/*`          | Station management               |
+| Trains         | `/api/trains/*`            | Train management and search      |
+| Coaches        | `/api/coaches/*`           | Coach configuration              |
+| Schedules      | `/api/schedules/*`         | Train schedules                  |
+| Availability   | `/api/availability/*`      | Seat availability                |
+| Bookings       | `/api/bookings/*`          | Booking management               |
+| Passengers     | `/api/passengers/*`        | Passenger management             |
+| Payments       | `/api/payments/*`          | Payment processing               |
+| Refunds        | `/api/refunds/*`           | Refund management                |
+| Reports        | `/api/reports/*`           | Reports and analytics            |
+
+The endpoint and permission relationships for these APIs should all be maintained in MySQL.
+
+For user-facing APIs, add ownership checks. For admin APIs, add role permissions and appropriate business scope checks.
+
+# 13. Final project structure
+
+I would organize the project like this:
+
+```
+TrainTicketBookingSystem/
+│
+├── src/main/java/
+│   └── com/trainbooking/
+│
+│       ├── config/
+│       │   ├── DBConnection.java
+│       │   └── AppConfig.java
+│
+│       ├── model/
+│       │   ├── User.java
+│       │   ├── Role.java
+│       │   ├── Permission.java
+│       │   ├── ApiEndpoint.java
+│       │   ├── Train.java
+│       │   ├── Booking.java
+│       │   └── Passenger.java
+│
+│       ├── controller/
+│       │   ├── AuthServlet.java
+│       │   ├── UserServlet.java
+│       │   ├── RoleServlet.java
+│       │   ├── PermissionServlet.java
+│       │   ├── TrainServlet.java
+│       │   ├── BookingServlet.java
+│       │   └── PaymentServlet.java
+│
+│       ├── filter/
+│       │   └── SecurityFilter.java
+│
+│       ├── service/
+│       │   ├── AuthService.java
+│       │   ├── UserService.java
+│       │   ├── RoleService.java
+│       │   ├── PermissionService.java
+│       │   ├── AuthorizationService.java
+│       │   ├── TrainService.java
+│       │   └── BookingService.java
+│
+│       ├── dao/
+│       │   ├── UserDAO.java
+│       │   ├── RoleDAO.java
+│       │   ├── PermissionDAO.java
+│       │   ├── EndpointDAO.java
+│       │   ├── TrainDAO.java
+│       │   └── BookingDAO.java
+│
+│       ├── util/
+│       │   ├── PasswordUtil.java
+│       │   ├── ApiPathMatcher.java
+│       │   ├── PNRGenerator.java
+│       │   └── ResponseUtil.java
+│
+│       └── listener/
+│           └── ApplicationListener.java
+│
+├── src/main/resources/
+│   └── db/
+│       ├── schema.sql
+│       ├── roles_seed.sql
+│       ├── permissions_seed.sql
+│       └── api_seed.sql
+│
+├── src/main/webapp/
+│   └── WEB-INF/
+│       └── web.xml
+│
+└── pom.xml
+```
+
+Database scripts are maintained separately from Java classes. This makes initial setup and subsequent schema changes easier to manage.
+
+# 14. Development order for the RBAC module
+
+Do not start by writing the SecurityFilter immediately. Build the supporting database and Java components first.
+
+## RBAC implementation checklist
+
+Overall completion
+
+0/32
+
+Phase 1: Database foundation
+
+Create users table
+
+Create roles and permissions tables
+
+Create user_roles mapping
+
+Create role_permissions mapping
+
+Create API endpoint and permission mapping
+
+Insert initial roles and permissions
+
+Phase 2: Java database layer
+
+Configure HikariCP connection pooling
+
+Implement UserDAO
+
+Implement RoleDAO
+
+Implement PermissionDAO
+
+Implement EndpointDAO
+
+Phase 3: Authentication
+
+Implement password hashing
+
+Implement registration API
+
+Implement login API
+
+Implement session management
+
+Implement logout API
+
+Phase 4: Authorization
+
+Implement dynamic URL matching
+
+Implement SecurityFilter
+
+Implement permission validation
+
+Implement deny-by-default behaviour
+
+Implement ownership and station scope checks
+
+Phase 5: RBAC management
+
+Create role CRUD APIs
+
+Create permission CRUD APIs
+
+Implement role-permission assignment
+
+Implement user-role assignment
+
+Implement security audit logging
+
+Phase 6: Testing
+
+Test CUSTOMER access
+
+Test ADMIN access
+
+Test multiple roles
+
+Test permission revocation
+
+Test disabled role and permission
+
+Test unauthorized resource access
+
+# 15. Important design decisions
+
+Before implementing, establish these rules:
+
+| Requirement                | Design decision                    |
+| -------------------------- | ---------------------------------- |
+| Add a new role             | Insert into `roles`                |
+| Add a new permission       | Insert into `permissions`          |
+| Assign permissions         | Insert into `role_permissions`     |
+| Assign roles               | Insert into `user_roles`           |
+| Change API access          | Update `api_permissions`           |
+| Disable API                | Set `api_endpoints.status = FALSE` |
+| Disable permission         | Set `permissions.status = FALSE`   |
+| Disable role               | Set `roles.status = FALSE`         |
+| Restrict station data      | Use `user_station_assignments`     |
+| Restrict customer bookings | Validate booking ownership         |
+| Record changes             | Use security audit logs            |
+
+A few additional security requirements:
+
+1. Deny by default: An API not registered in the database must not be accessible.
+2. No automatic privilege escalation: A normal administrator must not be able to grant themselves SUPER_ADMIN privileges.
+3. Permission revocation: Changes should take effect on the next API request.
+4. Session security: Invalidate sessions when users are blocked or deactivated.
+5. Transactional updates: Role-permission and user-role assignments must be atomic.
+6. CSRF protection: Protect state-changing requests when using cookie-based sessions.
+7. No authorization based on frontend visibility: Hiding a button is not security. The backend must enforce every permission.
+8. No wildcard permission bypass: Avoid granting all permissions simply because a user has a particular role name.
+
+## My recommended implementation sequence
+
+Build the RBAC module independently before integrating it with train booking.
+
+First milestone
+
+Dynamic Authentication and Authorization
+
+Expected working scenario:
+
+```
+1. Register customer
+2. Create ADMIN role in MySQL
+3. Create CUSTOMER role in MySQL
+4. Create TRAIN_READ permission
+5. Assign TRAIN_READ to CUSTOMER
+6. Register API GET /api/trains
+7. Map API to TRAIN_READ
+8. Assign CUSTOMER role to user
+9. Login as customer
+10. Call GET /api/trains
+11. Receive HTTP 200
+```
+
+Now remove `TRAIN_READ` from the CUSTOMER role.
+
+Call the same API again.
+
+Expected result:
+
+```
+HTTP 403 Forbidden
+```
+
+No Java code modification or application rebuild should be required.
+
+One architectural distinction to remember: RBAC determines what actions a user may perform. Resource-level authorization determines which records that user may access. Both are necessary for a secure train reservation application.
+
+I recommend implementing this RBAC milestone first, then integrating it with the Train, Station, Schedule, Booking and Payment modules.
+
+We can develop it incrementally with actual SQL scripts, Java classes, Servlet APIs and Postman test cases.
+
+☕Daily Java RBAC implementation practiceTap to set up

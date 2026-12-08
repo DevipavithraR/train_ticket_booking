@@ -1,0 +1,6 @@
+train_ticket_booking_api/target/
+train_ticket_booking_ui/node_modules/
+train_ticket_booking_ui/dist/
+train_ticket_booking_ui/.angular/
+.env
+*.log
