@@ -95,4 +95,43 @@ public class UserRepository {
                 jdbc.sql("INSERT INTO user_station_assignments (user_id, station_id) VALUES (?, ?)")
                         .params(userId, stationId).update());
     }
+
+    // ---- login protection and password reset
+
+    public Optional<OffsetDateTime> lockedUntil(long userId) {
+        return jdbc.sql("SELECT locked_until FROM users WHERE user_id = ?").param(userId)
+                .query(OffsetDateTime.class).optional().filter(t -> t.isAfter(OffsetDateTime.now()));
+    }
+
+    /** Counts a failed sign-in; the fifth in a row locks the account for 15 minutes. */
+    public void recordFailedLogin(long userId) {
+        jdbc.sql("""
+                UPDATE users SET
+                    locked_until = CASE WHEN failed_logins + 1 >= 5 THEN now() + interval '15 minutes' ELSE locked_until END,
+                    failed_logins = CASE WHEN failed_logins + 1 >= 5 THEN 0 ELSE failed_logins + 1 END
+                WHERE user_id = ?
+                """).param(userId).update();
+    }
+
+    public void clearFailedLogins(long userId) {
+        jdbc.sql("UPDATE users SET failed_logins = 0, locked_until = NULL WHERE user_id = ?").param(userId).update();
+    }
+
+    public void saveResetToken(String tokenHash, long userId, OffsetDateTime expiresAt) {
+        jdbc.sql("INSERT INTO password_reset_tokens (token_hash, user_id, expires_at) VALUES (?, ?, ?)")
+                .params(tokenHash, userId, expiresAt).update();
+    }
+
+    /** Marks the token used and returns its user, or empty when it is unknown, used or expired. */
+    public Optional<Long> consumeResetToken(String tokenHash) {
+        return jdbc.sql("""
+                UPDATE password_reset_tokens SET used_at = now()
+                WHERE token_hash = ? AND used_at IS NULL AND expires_at > now() RETURNING user_id
+                """).param(tokenHash).query(Long.class).optional();
+    }
+
+    public void updatePassword(long userId, String passwordHash) {
+        jdbc.sql("UPDATE users SET password_hash = ?, failed_logins = 0, locked_until = NULL WHERE user_id = ?")
+                .params(passwordHash, userId).update();
+    }
 }

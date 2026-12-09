@@ -5,12 +5,15 @@ INSERT INTO stations (station_code, station_name, city, state) VALUES
 ('VM', 'Villupuram', 'Villupuram', 'Tamil Nadu'),
 ('TPJ', 'Tiruchirappalli', 'Tiruchirappalli', 'Tamil Nadu'),
 ('MDU', 'Madurai', 'Madurai', 'Tamil Nadu'),
-('TEN', 'Tirunelveli', 'Tirunelveli', 'Tamil Nadu')
+('TEN', 'Tirunelveli', 'Tirunelveli', 'Tamil Nadu'),
+('KRR', 'Karur Junction', 'Karur', 'Tamil Nadu'),
+('CBE', 'Coimbatore Junction', 'Coimbatore', 'Tamil Nadu')
 ON CONFLICT DO NOTHING;
 
 INSERT INTO trains (train_number, train_name, train_type) VALUES
 ('12631', 'Nellai Express', 'Express'),
-('12635', 'Vaigai Express', 'Superfast')
+('12635', 'Vaigai Express', 'Superfast'),
+('12677', 'Kovai Link', 'Intercity')
 ON CONFLICT DO NOTHING;
 
 INSERT INTO train_stops (train_id, station_id, stop_sequence, arrival_time, departure_time, day_offset, distance_km)
@@ -25,7 +28,10 @@ FROM (VALUES
     ('12635', 'MS', 1, NULL, '13:50', 0, 0),
     ('12635', 'VM', 2, '15:45', '15:50', 0, 158),
     ('12635', 'TPJ', 3, '18:10', '18:15', 0, 336),
-    ('12635', 'MDU', 4, '21:15', NULL, 0, 493)
+    ('12635', 'MDU', 4, '21:15', NULL, 0, 493),
+    ('12677', 'TPJ', 1, NULL, '19:30', 0, 0),
+    ('12677', 'KRR', 2, '21:00', '21:02', 0, 80),
+    ('12677', 'CBE', 3, '23:10', NULL, 0, 220)
 ) AS v(train_number, code, seq, arr, dep, day_offset, km)
 JOIN trains t ON t.train_number = v.train_number
 JOIN stations s ON s.station_code = v.code
@@ -37,7 +43,9 @@ FROM (VALUES
     ('12631', 'S1', 'SL', 72),
     ('12631', 'B1', '3A', 64),
     ('12631', 'A1', '2A', 46),
-    ('12635', 'C1', 'CC', 73)
+    ('12635', 'C1', 'CC', 73),
+    ('12677', 'C1', 'CC', 78),
+    ('12677', 'S1', 'SL', 72)
 ) AS v(train_number, coach_number, coach_type, total_seats)
 JOIN trains t ON t.train_number = v.train_number
 ON CONFLICT DO NOTHING;
@@ -59,5 +67,5 @@ ON CONFLICT DO NOTHING;
 INSERT INTO train_schedules (train_id, start_date, end_date, operating_days)
 SELECT t.train_id, CURRENT_DATE, CURRENT_DATE + 365, 'MON,TUE,WED,THU,FRI,SAT,SUN'
 FROM trains t
-WHERE t.train_number IN ('12631', '12635')
+WHERE t.train_number IN ('12631', '12635', '12677')
   AND NOT EXISTS (SELECT 1 FROM train_schedules s WHERE s.train_id = t.train_id);

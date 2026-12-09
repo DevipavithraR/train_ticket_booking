@@ -66,7 +66,12 @@ public class FinanceController {
                 RETURNING payment_id
                 """).param(id).query(Long.class).optional()
                 .orElseThrow(() -> ApiException.conflict("Refund not found or already processed"));
-        jdbc.sql("UPDATE payments SET payment_status = 'REFUNDED' WHERE payment_id = ?").param(paymentId).update();
+        // The payment counts as refunded only when everything paid has been given back (partial refunds keep it SUCCESS).
+        jdbc.sql("""
+                UPDATE payments SET payment_status = 'REFUNDED'
+                WHERE payment_id = ? AND (SELECT COALESCE(sum(refund_amount), 0) FROM refunds
+                                          WHERE payment_id = ? AND refund_status = 'PROCESSED') >= amount
+                """).params(paymentId, paymentId).update();
         audit.record(caller.userId(), "REFUND_PROCESSED", "REFUND", id, "PENDING", "PROCESSED");
         return ApiResponse.ok("Refund processed", null);
     }

@@ -69,28 +69,24 @@ public class SearchRepository {
                 .list();
     }
 
-    /** A seat is free only if no segment of the requested journey is taken (expired holds ignored). */
+    /** A seat is free for the journey when none of its segment bits overlap the requested mask. */
     public List<ClassSeats> availability(long trainId, LocalDate runDate, int fromSequence, int toSequence) {
+        long mask = com.trainbooking.dsa.SegmentMask.of(fromSequence, toSequence);
         return jdbc.sql("""
-                SELECT c.coach_type, count(*) FILTER (WHERE NOT EXISTS (
-                           SELECT 1
-                           FROM seat_segment_inventory inv
-                           JOIN train_runs r ON r.train_run_id = inv.train_run_id
-                           JOIN bookings b ON b.booking_id = inv.booking_id
-                           WHERE r.train_id = c.train_id AND r.journey_date = :runDate
-                             AND inv.seat_id = s.seat_id
-                             AND inv.segment_sequence >= :from AND inv.segment_sequence < :to
-                             AND NOT (b.booking_status = 'PENDING' AND b.hold_expires_at < now())
-                       )) AS available_seats
-                FROM coaches c JOIN seats s ON s.coach_id = c.coach_id
+                SELECT c.coach_type,
+                       count(*) FILTER (WHERE (COALESCE(inv.occupied_segments, 0) & CAST(:mask AS bigint)) = 0)
+                           AS available_seats
+                FROM coaches c
+                JOIN seats s ON s.coach_id = c.coach_id
+                LEFT JOIN train_runs r ON r.train_id = c.train_id AND r.journey_date = :runDate
+                LEFT JOIN seat_inventory inv ON inv.train_run_id = r.train_run_id AND inv.seat_id = s.seat_id
                 WHERE c.train_id = :train
                 GROUP BY c.coach_type
                 ORDER BY c.coach_type
                 """)
                 .param("train", trainId)
                 .param("runDate", runDate)
-                .param("from", fromSequence)
-                .param("to", toSequence)
+                .param("mask", mask)
                 .query(ClassSeats.class)
                 .list();
     }

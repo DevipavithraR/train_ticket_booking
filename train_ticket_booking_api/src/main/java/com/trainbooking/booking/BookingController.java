@@ -23,7 +23,6 @@ import org.springframework.web.bind.annotation.RestController;
 
 import com.trainbooking.common.ApiException;
 import com.trainbooking.common.ApiResponse;
-import com.trainbooking.payment.PaymentService;
 import com.trainbooking.security.CurrentUser;
 
 @RestController
@@ -36,23 +35,22 @@ public class BookingController {
 
     record BookingRequest(@NotNull Long trainId, @NotNull Long sourceStationId, @NotNull Long destinationStationId,
                           @NotNull LocalDate journeyDate, @NotBlank String travelClass,
+                          @Pattern(regexp = "GENERAL|TATKAL|LADIES") String quota, Boolean allowWaitlist,
                           @NotEmpty List<@Valid PassengerRequest> passengers) {
     }
 
-    record PayRequest(@NotNull @Pattern(regexp = "UPI|CARD|NETBANKING") String method, Boolean simulateFailure) {
+    record CancelRequest(@Size(max = 255) String reason, List<Long> passengerIds) {
     }
 
-    record CancelRequest(@Size(max = 255) String reason) {
+    public record TrackingEvent(String eventType, java.time.OffsetDateTime at, String detail) {
     }
 
     private final BookingService service;
     private final BookingRepository bookings;
-    private final PaymentService payments;
 
-    public BookingController(BookingService service, BookingRepository bookings, PaymentService payments) {
+    public BookingController(BookingService service, BookingRepository bookings) {
         this.service = service;
         this.bookings = bookings;
-        this.payments = payments;
     }
 
     @PostMapping("/api/bookings")
@@ -82,18 +80,17 @@ public class BookingController {
         return ApiResponse.ok(service.detail(caller, id));
     }
 
-    @PostMapping("/api/bookings/{id}/pay")
-    ApiResponse<BookingService.BookingDetail> pay(CurrentUser caller, @PathVariable long id,
-                                                  @Valid @RequestBody PayRequest request) {
-        String message = payments.pay(caller.userId(), id, request.method(),
-                Boolean.TRUE.equals(request.simulateFailure()));
-        return ApiResponse.ok(message, service.detail(caller, id));
-    }
-
     @PostMapping("/api/bookings/{id}/cancel")
     ApiResponse<BookingService.BookingDetail> cancel(CurrentUser caller, @PathVariable long id,
                                                      @Valid @RequestBody CancelRequest request) {
-        service.cancel(caller, id, request.reason());
+        service.cancel(caller, id, request.passengerIds(), request.reason());
         return ApiResponse.ok("Booking cancelled", service.detail(caller, id));
+    }
+
+    /** Journey timeline for the booking: state changes, payment and refunds, newest last. */
+    @GetMapping("/api/bookings/{id}/tracking")
+    ApiResponse<List<TrackingEvent>> tracking(CurrentUser caller, @PathVariable long id) {
+        service.detail(caller, id);   // same access check as the booking itself
+        return ApiResponse.ok(bookings.tracking(id));
     }
 }

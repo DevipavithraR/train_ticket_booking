@@ -29,9 +29,17 @@ public class StationController {
     }
 
     private final StationRepository stations;
+    private final StationIndex index;
 
-    public StationController(StationRepository stations) {
+    public StationController(StationRepository stations, StationIndex index) {
         this.stations = stations;
+        this.index = index;
+    }
+
+    @GetMapping("/api/stations/search")
+    ApiResponse<List<StationRepository.Station>> search(@org.springframework.web.bind.annotation.RequestParam String q,
+                                                        @org.springframework.web.bind.annotation.RequestParam(defaultValue = "8") int limit) {
+        return ApiResponse.ok(index.search(q, Math.max(1, Math.min(limit, 20))));
     }
 
     @GetMapping("/api/stations")
@@ -42,8 +50,10 @@ public class StationController {
     @PostMapping("/api/stations")
     @ResponseStatus(HttpStatus.CREATED)
     ApiResponse<Long> create(@Valid @RequestBody StationRequest r) {
-        return ApiResponse.ok("Station created", stations.insert(r.stationCode().toUpperCase(Locale.ROOT),
-                r.stationName(), r.city(), r.state(), r.active()));
+        long id = stations.insert(r.stationCode().toUpperCase(Locale.ROOT), r.stationName(), r.city(), r.state(),
+                r.active());
+        index.invalidate();
+        return ApiResponse.ok("Station created", id);
     }
 
     @PutMapping("/api/stations/{id}")
@@ -56,6 +66,7 @@ public class StationController {
                 r.active()) == 0) {
             throw ApiException.notFound("Station not found");
         }
+        index.invalidate();
         return ApiResponse.ok("Station updated", null);
     }
 }
