@@ -3,7 +3,11 @@
 Source documents: `ArchitecturePrompt.md` (DSA and system design), the two earlier guides (booking rules, RBAC).
 Stack: Angular 21, Spring Boot 4.1 (Java 21), PostgreSQL 16, `JdbcClient`, Flyway, Spring Security session login.
 
-## 1. Where we are
+## Status update (2026-12-09)
+
+Phases 0 to 14 and 16 are implemented in code and committed; Phase 15 was skipped. All 24 backend tests and 34 UI tests pass, and the UI builds. Docker, compose, CI and k6 have not been run, so Phase 13 and 14 results are unproven. See the Status column in section 5.
+
+## 1. Where we were (at the start of this plan)
 
 The first working version is built (see `README.md`). It is a **modular monolith** at the architecture document's "Level 1".
 
@@ -74,25 +78,25 @@ train_ticket_booking/
 
 Sizes are relative effort: S is a day or two, M is several days, L is a week or more. They are proposals, not measurements.
 
-| # | Phase | Size | Depends on | Level (from the document) |
-|---|---|---|---|---|
-| 0 | Requirements, capacity estimate and design docs | S | none | 1 |
-| 1 | Platform standards and API hardening | M | none | 1 |
-| 2 | Design system and UI shell | L | none | 1 |
-| 3 | Station autocomplete (Trie, fuzzy search, LRU) | M | 1, 2 | 1 |
-| 4 | Railway network graph and connecting journeys | L | 1, 2 | 1 |
-| 5 | Search: ranking, filters, quotas, caching | M | 3 | 1 and 2 |
-| 6 | Seat inventory with bitmask | L | 1 | 1 and 2 |
-| 7 | Booking pipeline: state machine, fares, holds | L | 6 | 1 |
-| 8 | Payments: adapter, webhook, reconciliation | M | 7 | 2 |
-| 9 | Waiting list, partial cancellation, refunds | L | 6, 7, 8 | 1 |
-| 10 | Notifications and the outbox | M | 7 | 3 |
-| 11 | Admin dashboard, reports, journey tracking | M | 2, 9 | 1 |
-| 12 | Security hardening | M | 8 | 4 |
-| 13 | Performance, load and concurrency testing | M | 6, 7, 5 | 2 |
-| 14 | Containers, CI/CD, observability | M | 13 | 4 |
-| 15 | Optional extensions outside the stack | M | 10, 14 | 3 and 4 |
-| 16 | Documentation and portfolio | S | all | all |
+| # | Phase | Size | Depends on | Level (from the document) | Status |
+|---|---|---|---|---|---|
+| 0 | Requirements, capacity estimate and design docs | S | none | 1 | Done |
+| 1 | Platform standards and API hardening | M | none | 1 | Mostly done. Missing: pagination (notifications only), error `code` field, typed `@ConfigurationProperties` |
+| 2 | Design system and UI shell | L | none | 1 | Done. Print layout and axe/screen-reader checks not tried in a browser |
+| 3 | Station autocomplete (Trie, fuzzy search, LRU) | M | 1, 2 | 1 | Done (trie, fuzzy, LRU+TTL) |
+| 4 | Railway network graph and connecting journeys | L | 1, 2 | 1 | Done (graph reachability, one-change planner) |
+| 5 | Search: ranking, filters, quotas, caching | M | 3 | 1 and 2 | Partly audited: quotas and fare strategy done; station cache done; search-result caching not confirmed |
+| 6 | Seat inventory with bitmask | L | 1 | 1 and 2 | Done. No `seat_holds` table: holds live on bookings and `seat_allocations` |
+| 7 | Booking pipeline: state machine, fares, holds | L | 6 | 1 | Done |
+| 8 | Payments: adapter, webhook, reconciliation | M | 7 | 2 | Done with a mock gateway. Signed webhook, replay-safe. No real provider |
+| 9 | Waiting list, partial cancellation, refunds | L | 6, 7, 8 | 1 | Done. Hold-expiry vs payment race and cancel vs promotion race untested |
+| 10 | Notifications and the outbox | M | 7 | 3 | Done with a logging email sink |
+| 11 | Admin dashboard, reports, journey tracking | M | 2, 9 | 1 | Done. Delay/cancel-run, waitlist and partial-cancel screens not browser-tested |
+| 12 | Security hardening | M | 8 | 4 | Partly done. Not built: CAPTCHA, Argon2, virtual waiting room |
+| 13 | Performance, load and concurrency testing | M | 6, 7, 5 | 2 | Partly done. Concurrency tests pass; k6 scripts written but never run |
+| 14 | Containers, CI/CD, observability | M | 13 | 4 | Written, unverified: Docker, compose, CI and Grafana never run |
+| 15 | Optional extensions outside the stack | M | 10, 14 | 3 and 4 | Skipped (optional) |
+| 16 | Documentation and portfolio | S | all | all | Done (`docs/`, README) |
 
 Phases 1 and 2 run first because everything after them builds on the API standards and the UI components. Phase 2 is worth doing early so that every later page is built with the design system rather than rebuilt.
 
