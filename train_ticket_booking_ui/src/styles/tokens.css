@@ -1,0 +1,91 @@
+/* Design tokens. Raw scales first, then semantic tokens per theme.
+   Contrast ratios for the semantic pairs are verified by scripts/contrast.mjs. */
+:root {
+  /* colour scales */
+  --neutral-0: #ffffff; --neutral-50: #f6f7f9; --neutral-100: #eceff3; --neutral-200: #dde2e9; --neutral-300: #c3cad4;
+  --neutral-400: #8b95a5; --neutral-500: #5f6b7d; --neutral-600: #4a5568; --neutral-700: #364152; --neutral-800: #232c3b;
+  --neutral-900: #151b27; --neutral-950: #0d121b;
+  --brand-50: #eef4ff; --brand-100: #dbe7ff; --brand-200: #bcd2ff; --brand-300: #8db2fb; --brand-400: #5b8cf3;
+  --brand-500: #3a6ae6; --brand-600: #2552cc; --brand-700: #1d42a6; --brand-800: #1b3782; --brand-900: #182f66;
+  --success-50: #ecfdf3; --success-100: #d3f8e1; --success-300: #6ee7a0; --success-600: #15803d; --success-700: #166534; --success-900: #0f3d22;
+  --warning-50: #fffbeb; --warning-100: #fef3c7; --warning-300: #fcd34d; --warning-600: #b45309; --warning-700: #92400e; --warning-900: #4a2a0a;
+  --danger-50: #fef2f2; --danger-100: #fee2e2; --danger-300: #fca5a5; --danger-600: #b91c1c; --danger-700: #991b1b; --danger-900: #4b1414;
+  --info-50: #f0f9ff; --info-100: #e0f2fe; --info-300: #7dd3fc; --info-600: #0369a1; --info-700: #075985; --info-900: #0c3a57;
+
+  /* spacing (4px base) */
+  --space-1: .25rem; --space-2: .5rem; --space-3: .75rem; --space-4: 1rem; --space-5: 1.5rem; --space-6: 2rem; --space-7: 3rem; --space-8: 4rem;
+
+  /* type */
+  --font-sans: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  --font-mono: ui-monospace, "Cascadia Code", Consolas, "Liberation Mono", monospace;
+  --text-xs: .75rem; --text-sm: .875rem; --text-md: 1rem; --text-lg: 1.125rem; --text-xl: 1.375rem; --text-2xl: 1.75rem; --text-3xl: 2.25rem;
+  --leading-tight: 1.25; --leading-normal: 1.5;
+
+  /* radii, shadows, motion */
+  --radius-sm: 4px; --radius-md: 8px; --radius-lg: 12px; --radius-full: 999px;
+  --shadow-sm: 0 1px 2px rgb(13 18 27 / .08);
+  --shadow-md: 0 4px 12px rgb(13 18 27 / .1);
+  --shadow-lg: 0 12px 32px rgb(13 18 27 / .18);
+  --motion-fast: 120ms; --motion-base: 200ms; --ease: cubic-bezier(.2, .6, .2, 1);
+
+  /* layout */
+  --topbar-h: 3.5rem; --sidenav-w: 15rem; --sidenav-w-collapsed: 4rem; --content-max: 72rem;
+
+  /* semantic: light */
+  color-scheme: light;
+  --bg: var(--neutral-50);
+  --surface: var(--neutral-0);
+  --surface-2: var(--neutral-100);
+  --border: #6b7788;
+  --border-subtle: var(--neutral-200);
+  --text: var(--neutral-900);
+  --text-muted: var(--neutral-600);
+  --brand: var(--brand-600);
+  --brand-hover: var(--brand-700);
+  --on-brand: #ffffff;
+  --brand-soft: var(--brand-50);
+  --link: var(--brand-700);
+  --focus: var(--brand-600);
+  --overlay: rgb(13 18 27 / .55);
+  --success-bg: var(--success-100); --success-fg: var(--success-700);
+  --warning-bg: var(--warning-100); --warning-fg: var(--warning-700);
+  --danger-bg: var(--danger-100); --danger-fg: var(--danger-700);
+  --info-bg: var(--info-100); --info-fg: var(--info-700);
+  --neutral-bg: var(--neutral-200); --neutral-fg: var(--neutral-700);
+  --danger: var(--danger-600);
+  --on-danger: #ffffff;
+  --chart-1: var(--brand-600); --chart-2: var(--success-600); --chart-3: var(--warning-600); --chart-4: var(--danger-600); --chart-5: var(--info-600);
+  --chart-grid: var(--neutral-200);
+  --skeleton-a: var(--neutral-200); --skeleton-b: var(--neutral-100);
+}
+
+:root[data-theme='dark'] {
+  color-scheme: dark;
+  --bg: var(--neutral-950);
+  --surface: var(--neutral-900);
+  --surface-2: var(--neutral-800);
+  --border: #7a8699;
+  --border-subtle: var(--neutral-800);
+  --text: #e8ecf2;
+  --text-muted: #a9b3c3;
+  --brand: var(--brand-400);
+  --brand-hover: var(--brand-300);
+  --on-brand: var(--neutral-950);
+  --brand-soft: #16254a;
+  --link: var(--brand-300);
+  --focus: var(--brand-300);
+  --overlay: rgb(0 0 0 / .65);
+  --success-bg: #12341f; --success-fg: var(--success-300);
+  --warning-bg: #3b2a0c; --warning-fg: var(--warning-300);
+  --danger-bg: #431616; --danger-fg: var(--danger-300);
+  --info-bg: #0f3046; --info-fg: var(--info-300);
+  --neutral-bg: var(--neutral-800); --neutral-fg: #c3cad4;
+  --danger: #f87171;
+  --on-danger: var(--neutral-950);
+  --shadow-sm: 0 1px 2px rgb(0 0 0 / .5);
+  --shadow-md: 0 4px 12px rgb(0 0 0 / .5);
+  --shadow-lg: 0 12px 32px rgb(0 0 0 / .6);
+  --chart-1: var(--brand-400); --chart-2: #4ade80; --chart-3: var(--warning-300); --chart-4: #f87171; --chart-5: var(--info-300);
+  --chart-grid: var(--neutral-800);
+  --skeleton-a: var(--neutral-800); --skeleton-b: var(--neutral-700);
+}

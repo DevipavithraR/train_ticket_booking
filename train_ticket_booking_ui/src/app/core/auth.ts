@@ -10,7 +10,7 @@ export class Auth {
 
   /** Also makes the server issue the CSRF cookie before the first change request. */
   async refresh() {
-    this.user.set(await this.api.get<Profile | null>('/api/auth/me').catch(() => null));
+    this.user.set(await this.api.get<Profile | null>('/api/auth/me', { quiet: true }).catch(() => null));
   }
 
   async login(email: string, password: string) {
@@ -31,12 +31,12 @@ export class Auth {
 
 export const requires =
   (...permissions: string[]): CanActivateFn =>
-  async () => {
+  async (_route, state) => {
     const auth = inject(Auth);
     const router = inject(Router);
     await auth.refresh();
     if (!auth.user()) {
-      return router.parseUrl('/login');
+      return router.createUrlTree(['/login'], { queryParams: { returnUrl: state.url } });
     }
     return permissions.length === 0 || auth.can(...permissions) || router.parseUrl('/');
   };
